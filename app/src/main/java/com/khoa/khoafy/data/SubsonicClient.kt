@@ -336,6 +336,48 @@ class SubsonicClient(val config: ServerConfig) {
         }
     }
 
+    suspend fun getSimilarSongs(seed: Song, count: Int = 25): List<Song> {
+        val collected = LinkedHashMap<String, Song>()
+
+        // 1. Subsonic / Mirasonic getSimilarSongs2.view
+        runCatching {
+            val sub = getJson("getSimilarSongs2.view", mapOf("id" to seed.id, "count" to count.toString()))
+            val arr = sub.optJSONObject("similarSongs2")?.optJSONArray("song")
+            parseSongs(arr)
+        }.getOrDefault(emptyList()).forEach { s ->
+            if (s.id != seed.id) collected[s.id] = s
+        }
+
+        // 2. Fallback to getSimilarSongs.view
+        if (collected.size < 5) {
+            runCatching {
+                val sub = getJson("getSimilarSongs.view", mapOf("id" to seed.id, "count" to count.toString()))
+                val arr = sub.optJSONObject("similarSongs")?.optJSONArray("song")
+                parseSongs(arr)
+            }.getOrDefault(emptyList()).forEach { s ->
+                if (s.id != seed.id) collected[s.id] = s
+            }
+        }
+
+        // 3. Fallback to searching same artist on Mirasonic (YouTube Music + HDD)
+        if (collected.size < 8 && seed.artist.isNotBlank() && seed.artist != "Nghệ sĩ không rõ") {
+            searchOnline(seed.artist).forEach { s ->
+                if (s.id != seed.id && !s.title.equals(seed.title, ignoreCase = true)) {
+                    collected[s.id] = s
+                }
+            }
+        }
+
+        // 4. Final safety fallback so Radio never ends empty
+        if (collected.size < 5) {
+            getRandomSongs(count).forEach { s ->
+                if (s.id != seed.id) collected[s.id] = s
+            }
+        }
+
+        return collected.values.toList().take(count)
+    }
+
     suspend fun searchOnline(query: String): List<Song> = runCatching {
         val sub = getJson(
             "search3.view",

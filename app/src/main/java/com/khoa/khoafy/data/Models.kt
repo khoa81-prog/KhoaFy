@@ -11,7 +11,8 @@ data class ServerConfig(
 
 data class AppSettings(
     val maxBitRateKbps: Int = 0, // 0 = Lossless / Original
-    val keepScreenOn: Boolean = false
+    val keepScreenOn: Boolean = false,
+    val autoPlaySimilar: Boolean = true
 )
 
 data class Song(

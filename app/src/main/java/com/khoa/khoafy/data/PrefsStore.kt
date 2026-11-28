@@ -31,13 +31,15 @@ class PrefsStore(context: Context) {
         prefs.edit()
             .putInt("max_bitrate_kbps", settings.maxBitRateKbps)
             .putBoolean("keep_screen_on", settings.keepScreenOn)
+            .putBoolean("auto_play_similar", settings.autoPlaySimilar)
             .apply()
     }
 
     fun loadSettings(): AppSettings {
         return AppSettings(
             maxBitRateKbps = prefs.getInt("max_bitrate_kbps", 0),
-            keepScreenOn = prefs.getBoolean("keep_screen_on", false)
+            keepScreenOn = prefs.getBoolean("keep_screen_on", false),
+            autoPlaySimilar = prefs.getBoolean("auto_play_similar", true)
         )
     }
 

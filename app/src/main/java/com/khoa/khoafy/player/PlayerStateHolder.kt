@@ -76,6 +76,7 @@ class PlayerStateHolder(
     private var sleepEndTimestampMs: Long = 0L
     private var sleepAfterCurrentTrack: Boolean = false
     private var preloadJob: Job? = null
+    private var radioJob: Job? = null
 
     private val _state = MutableStateFlow(
         PlaybackUiState(
@@ -513,10 +514,63 @@ class PlayerStateHolder(
                     activeClient?.let { recordPlayed(it, song) }
                     scope.launch { refreshBitmapAndPrewarm(idx) }
                     scheduleNextTrackAudioPreload(idx)
+                    ensureAutoPlayQueue(idx)
                 }
             }
         })
         controller = c
+    }
+
+    /**
+     * Plays a single chosen song (e.g. from Search) immediately at 0ms delay,
+     * then automatically fetches & appends similar songs (Radio) so playback continues seamlessly.
+     */
+    fun playSingleWithRadio(client: SubsonicClient, song: Song) {
+        radioJob?.cancel()
+        playQueue(client, listOf(song), 0)
+        if (_state.value.settings.autoPlaySimilar) {
+            appendSimilarSongsFor(client, song)
+        }
+    }
+
+    private fun ensureAutoPlayQueue(currentIndex: Int) {
+        if (!_state.value.settings.autoPlaySimilar) return
+        if (_state.value.repeatMode != Player.REPEAT_MODE_OFF) return
+        val client = activeClient ?: return
+        val currentSong = queueSongs.getOrNull(currentIndex) ?: return
+        // When reaching the last track (or 1 track before end), fetch more similar tracks
+        if (currentIndex >= queueSongs.size - 1) {
+            appendSimilarSongsFor(client, currentSong)
+        }
+    }
+
+    private fun appendSimilarSongsFor(client: SubsonicClient, seed: Song) {
+        radioJob?.cancel()
+        radioJob = scope.launch {
+            val similar = client.getSimilarSongs(seed, 25)
+            if (similar.isEmpty()) return@launch
+            // Make sure the user didn't switch to a completely different queue while loading
+            val existingIds = queueSongs.map { it.id }.toHashSet()
+            val toAdd = similar.filter { existingIds.add(it.id) }
+            if (toAdd.isEmpty()) return@launch
+
+            queueSongs.addAll(toAdd)
+            _state.value = _state.value.copy(queue = queueSongs.toList())
+
+            if (_state.value.activeDlnaDevice == null && castSession == null) {
+                val mediaItems = toAdd.map { s ->
+                    buildMediaItem(client, s, client.getCachedCoverArtBytes(s.coverArtId))
+                }
+                controller?.addMediaItems(mediaItems)
+            }
+
+            // Preload the next track right away so gapless transition is instant
+            val curIdx = _state.value.currentIndex
+            if (curIdx >= 0) {
+                scheduleNextTrackAudioPreload(curIdx)
+                prewarmTrack(curIdx + 1)
+            }
+        }
     }
 
     fun playQueue(client: SubsonicClient, songs: List<Song>, startIndex: Int) {
@@ -613,11 +667,15 @@ class PlayerStateHolder(
 
             // Pre-cache the next track's audio to disk while this track plays (Tempus-style)
             scheduleNextTrackAudioPreload(startIndex)
+            if (songs.size == 1 && radioJob?.isActive != true) {
+                ensureAutoPlayQueue(startIndex)
+            }
         }
     }
 
     private fun scheduleNextTrackAudioPreload(currentIndex: Int) {
         preloadJob?.cancel()
+        radioJob?.cancel()
         AudioCacheManager.cancelActivePreload()
         val client = activeClient ?: return
         val nextIndex = when {
@@ -787,6 +845,7 @@ class PlayerStateHolder(
             castContext?.sessionManager?.removeSessionManagerListener(castListener, CastSession::class.java)
         } catch (_: Throwable) {}
         preloadJob?.cancel()
+        radioJob?.cancel()
         AudioCacheManager.cancelActivePreload()
         controller?.release()
         controller = null

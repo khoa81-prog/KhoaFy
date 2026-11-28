@@ -616,6 +616,26 @@ fun SettingsScreen(
                     }
                     HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
                     Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Tự phát bài tương tự (Radio)", color = SpotifyTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                            Text("Tự tạo danh sách bài tương tự khi tìm & phát nhạc", color = SpotifyTextSecondary, fontSize = 12.sp)
+                        }
+                        Switch(
+                            checked = state.settings.autoPlaySimilar,
+                            onCheckedChange = { checked ->
+                                player.updateSettings(state.settings.copy(autoPlaySimilar = checked))
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.Black,
+                                checkedTrackColor = SpotifyGreen
+                            )
+                        )
+                    }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onOpenSleepTimer() }
@@ -707,7 +727,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v0.7.0", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v0.8.0", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text("Hàng nhà trồng • Media3 + UPnP/DLNA + Mirasonic", color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -760,6 +780,7 @@ fun QueueDialog(
 fun KhoaFyApp(
     prefs: PrefsStore,
     player: PlayerStateHolder,
+    openNowPlayingSignal: Int = 0,
     onKeepScreenOnChanged: (Boolean) -> Unit
 ) {
     var config by remember { mutableStateOf(prefs.loadConfig()) }
@@ -782,6 +803,7 @@ fun KhoaFyApp(
             client = client,
             player = player,
             prefs = prefs,
+            openNowPlayingSignal = openNowPlayingSignal,
             onLogout = {
                 prefs.clearConfig()
                 config = null
@@ -903,11 +925,17 @@ private fun MainShell(
     client: SubsonicClient,
     player: PlayerStateHolder,
     prefs: PrefsStore,
+    openNowPlayingSignal: Int,
     onLogout: () -> Unit
 ) {
     val playbackState by player.state.collectAsState()
     var currentTab by remember { mutableStateOf(NavTab.HOME) }
     var showNowPlaying by remember { mutableStateOf(false) }
+    LaunchedEffect(openNowPlayingSignal) {
+        if (openNowPlayingSignal > 0 && playbackState.currentSong != null) {
+            showNowPlaying = true
+        }
+    }
     var showSettings by remember { mutableStateOf(false) }
     var showSpeakerPicker by remember { mutableStateOf(false) }
     var showSleepTimer by remember { mutableStateOf(false) }
@@ -1133,7 +1161,12 @@ private fun MainShell(
                             client = client,
                             prefs = prefs,
                             currentSongId = playbackState.currentSong?.id,
-                            onPlaySong = { list, idx -> player.playQueue(client, list, idx) },
+                            onPlaySong = { list, idx ->
+                                val picked = list.getOrNull(idx)
+                                if (picked != null) {
+                                    player.playSingleWithRadio(client, picked)
+                                }
+                            },
                             onPlayNext = { song -> player.playNextInQueue(client, song) }
                         )
                         NavTab.LIBRARY -> LibraryTab(
