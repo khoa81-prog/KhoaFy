@@ -109,7 +109,7 @@ class SubsonicClient(val config: ServerConfig) {
         val sub = getJson("getRandomSongs.view", mapOf("size" to size.toString()))
         val arr = sub.optJSONObject("randomSongs")?.optJSONArray("song")
         parseSongs(arr)
-    }.getOrDefault(emptyList())
+    }.getOrDefault(emptyList<LyricLine>())
 
     // Fetch random self-hosted Lossless songs from HDD
     suspend fun getRandomSelfHostedLosslessSongs(size: Int = 25): List<Song> = runCatching {
@@ -122,23 +122,23 @@ class SubsonicClient(val config: ServerConfig) {
             val merged = (lossless + localAny).distinctBy { it.id }
             if (merged.isNotEmpty()) merged.shuffled().take(size) else pool.shuffled().take(size)
         }
-    }.getOrDefault(emptyList())
+    }.getOrDefault(emptyList<LyricLine>())
 
     suspend fun getAlbumList(type: String, size: Int = 15): List<AlbumItem> = runCatching {
         val sub = getJson("getAlbumList2.view", mapOf("type" to type, "size" to size.toString()))
         val arr = sub.optJSONObject("albumList2")?.optJSONArray("album")
         parseAlbums(arr)
-    }.getOrDefault(emptyList())
+    }.getOrDefault(emptyList<LyricLine>())
 
     suspend fun getAlbumSongs(albumId: String): List<Song> = runCatching {
         val sub = getJson("getAlbum.view", mapOf("id" to albumId))
         val arr = sub.optJSONObject("album")?.optJSONArray("song")
         parseSongs(arr)
-    }.getOrDefault(emptyList())
+    }.getOrDefault(emptyList<LyricLine>())
 
     suspend fun getPlaylists(): List<PlaylistItem> = runCatching {
         val sub = getJson("getPlaylists.view")
-        val arr = sub.optJSONObject("playlists")?.optJSONArray("playlist") ?: return@runCatching emptyList()
+        val arr = sub.optJSONObject("playlists")?.optJSONArray("playlist") ?: return@runCatching emptyList<LyricLine>()
         buildList {
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
@@ -152,13 +152,13 @@ class SubsonicClient(val config: ServerConfig) {
                 )
             }
         }
-    }.getOrDefault(emptyList())
+    }.getOrDefault(emptyList<LyricLine>())
 
     suspend fun getPlaylistSongs(playlistId: String): List<Song> = runCatching {
         val sub = getJson("getPlaylist.view", mapOf("id" to playlistId))
         val arr = sub.optJSONObject("playlist")?.optJSONArray("entry")
         parseSongs(arr)
-    }.getOrDefault(emptyList())
+    }.getOrDefault(emptyList<LyricLine>())
 
     suspend fun getStarred2(): StarredData = runCatching {
         val sub = getJson("getStarred2.view")
@@ -172,14 +172,14 @@ class SubsonicClient(val config: ServerConfig) {
 
     suspend fun getArtists(): List<ArtistItem> = runCatching {
         val sub = getJson("getArtists.view")
-        val indexes = sub.optJSONObject("artists")?.optJSONArray("index") ?: return@runCatching emptyList()
+        val indexes = sub.optJSONObject("artists")?.optJSONArray("index") ?: return@runCatching emptyList<LyricLine>()
         buildList {
             for (i in 0 until indexes.length()) {
                 val idxObj = indexes.optJSONObject(i) ?: continue
                 addAll(parseArtists(idxObj.optJSONArray("artist")))
             }
         }
-    }.getOrDefault(emptyList())
+    }.getOrDefault(emptyList<LyricLine>())
 
     suspend fun getArtistSongs(artistId: String, artistName: String): List<Song> = runCatching {
         val sub = getJson("getArtist.view", mapOf("id" to artistId))
@@ -193,7 +193,7 @@ class SubsonicClient(val config: ServerConfig) {
         } else {
             collected
         }
-    }.getOrDefault(emptyList())
+    }.getOrDefault(emptyList<LyricLine>())
 
     suspend fun getLyrics(song: Song): List<LyricLine> {
         // 1. Try OpenSubsonic structured lyrics first (synced + unsynced)
@@ -216,8 +216,8 @@ class SubsonicClient(val config: ServerConfig) {
                     }
                 }
             }
-            emptyList()
-        }.getOrDefault(emptyList())
+            emptyList<LyricLine>()
+        }.getOrDefault(emptyList<LyricLine>())
 
         if (openLyrics.isNotEmpty()) return openLyrics
 
@@ -229,12 +229,12 @@ class SubsonicClient(val config: ServerConfig) {
             )
             val raw = sub.optJSONObject("lyrics")?.optString("value", "") ?: ""
             parsePlainOrLrcLyrics(raw)
-        }.getOrDefault(emptyList())
+        }.getOrDefault(emptyList<LyricLine>())
     }
 
     private fun parsePlainOrLrcLyrics(raw: String): List<LyricLine> {
-        if (raw.isBlank()) return emptyList()
-        val lrcRegex = Regex("^\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?](.*)$")
+        if (raw.isBlank()) return emptyList<LyricLine>()
+        val lrcRegex = Regex("""^\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?](.*)$""")
         return raw.lines().mapNotNull { line ->
             val trimmed = line.trim()
             if (trimmed.isEmpty()) return@mapNotNull null
@@ -279,10 +279,10 @@ class SubsonicClient(val config: ServerConfig) {
         )
         val arr = sub.optJSONObject("searchResult3")?.optJSONArray("song")
         parseSongs(arr)
-    }.getOrDefault(emptyList())
+    }.getOrDefault(emptyList<LyricLine>())
 
     private fun parseSongs(arr: JSONArray?): List<Song> {
-        if (arr == null) return emptyList()
+        if (arr == null) return emptyList<LyricLine>()
         return buildList {
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
@@ -309,7 +309,7 @@ class SubsonicClient(val config: ServerConfig) {
     }
 
     private fun parseAlbums(arr: JSONArray?): List<AlbumItem> {
-        if (arr == null) return emptyList()
+        if (arr == null) return emptyList<LyricLine>()
         return buildList {
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
@@ -329,7 +329,7 @@ class SubsonicClient(val config: ServerConfig) {
     }
 
     private fun parseArtists(arr: JSONArray?): List<ArtistItem> {
-        if (arr == null) return emptyList()
+        if (arr == null) return emptyList<LyricLine>()
         return buildList {
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
