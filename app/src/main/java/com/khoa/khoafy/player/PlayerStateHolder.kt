@@ -39,6 +39,7 @@ data class PlaybackUiState(
     val currentSong: Song? = null,
     val currentBitmap: Bitmap? = null,
     val isPlaying: Boolean = false,
+    val isBuffering: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val queue: List<Song> = emptyList(),
@@ -190,6 +191,7 @@ class PlayerStateHolder(
                             ?: ((_state.value.currentSong?.durationSec ?: 0) * 1000L)
                         _state.value = _state.value.copy(
                             isPlaying = c.isPlaying,
+                            isBuffering = c.playbackState == Player.STATE_BUFFERING,
                             positionMs = c.currentPosition.coerceAtLeast(0L),
                             durationMs = dur.coerceAtLeast(0L)
                         )
@@ -404,7 +406,10 @@ class PlayerStateHolder(
         prefs.addRecentlyPlayed(song)
         _state.value = _state.value.copy(recentlyPlayedLocal = prefs.loadRecentlyPlayed())
         scope.launch {
-            client.scrobble(song.id)
+            delay(3_000)
+            if (_state.value.currentSong?.id == song.id) {
+                client.scrobble(song.id)
+            }
         }
     }
 
@@ -598,6 +603,14 @@ class PlayerStateHolder(
                 }
             }
 
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (castSession == null && _state.value.activeDlnaDevice == null) {
+                    _state.value = _state.value.copy(
+                        isBuffering = playbackState == Player.STATE_BUFFERING
+                    )
+                }
+            }
+
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 if (castSession != null || _state.value.activeDlnaDevice != null) return
                 if (sleepAfterCurrentTrack && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
@@ -645,10 +658,27 @@ class PlayerStateHolder(
         }
     }
 
+    private suspend fun waitUntilPlayingOrTimeout(maxWaitMs: Long = 6_000L) {
+        val start = System.currentTimeMillis()
+        while (System.currentTimeMillis() - start < maxWaitMs) {
+            val c = controller
+            if (_state.value.activeDlnaDevice != null || castSession != null) {
+                if (_state.value.isPlaying) break
+            } else if (c != null && (c.isPlaying || c.playbackState == Player.STATE_READY)) {
+                break
+            }
+            delay(250)
+        }
+    }
+
     private fun appendSimilarSongsFor(client: SubsonicClient, seed: Song) {
         radioJob?.cancel()
         radioJob = scope.launch {
-            val similar = client.getSimilarSongs(seed, 25)
+            // Wait until the first track starts playing so Mirasonic dedicates 100% bandwidth/CPU to audio first
+            waitUntilPlayingOrTimeout(6_000L)
+            delay(600)
+            if (_state.value.currentSong?.id != seed.id && queueSongs.none { it.id == seed.id }) return@launch
+            val similar = client.getSimilarSongs(seed, 20)
             if (similar.isEmpty()) return@launch
             // Make sure the user didn't switch to a completely different queue while loading
             val existingIds = queueSongs.map { it.id }.toHashSet()
@@ -748,6 +778,7 @@ class PlayerStateHolder(
             _state.value = _state.value.copy(
                 currentSong = targetSong,
                 currentBitmap = cachedBmp,
+                isBuffering = true,
                 queue = songs,
                 currentIndex = startIndex,
                 positionMs = startPosMs,
@@ -787,11 +818,24 @@ class PlayerStateHolder(
         val bitrate = _state.value.settings.maxBitRateKbps
         val url = client.getStreamUrl(nextSong.id, bitrate)
         val key = AudioCacheManager.cacheKey(nextSong.id, bitrate)
+        val isLosslessNext = nextSong.isLossless && bitrate == 0
 
         preloadJob = scope.launch {
-            // Give the current song 1.5s of full bandwidth to start & buffer first
-            delay(3_500)
-            AudioCacheManager.preloadTrack(context, url, key)
+            // NEVER steal bandwidth from the current track while it is still starting up!
+            // Wait until the current track is actively playing AND has >= 15s buffered ahead
+            val start = System.currentTimeMillis()
+            while (System.currentTimeMillis() - start < 20_000L) {
+                val c = controller
+                if (c != null && c.isPlaying) {
+                    val aheadMs = c.bufferedPosition - c.currentPosition
+                    if (aheadMs >= 15_000L || c.currentPosition >= 4_000L) {
+                        break
+                    }
+                }
+                delay(500)
+            }
+            if (_state.value.currentIndex != currentIndex) return@launch
+            AudioCacheManager.preloadTrack(context, url, key, isLossless = isLosslessNext)
         }
     }
 
@@ -800,17 +844,24 @@ class PlayerStateHolder(
         val c = controller ?: return
         val song = queueSongs.getOrNull(index) ?: return
 
+        // Wait briefly for stream startup so cover art fetch doesn't compete with initial audio packets
+        waitUntilPlayingOrTimeout(4_000L)
+        if (_state.value.currentIndex != index) return
+
         val artBytes = client.fetchCoverArtBytes(song.coverArtId)
         val bmp = artBytes?.let {
             withContext(Dispatchers.Default) {
                 BitmapFactory.decodeByteArray(it, 0, it.size)
             }
         }
-        _state.value = _state.value.copy(currentBitmap = bmp)
+        if (_state.value.currentIndex == index) {
+            _state.value = _state.value.copy(currentBitmap = bmp)
+        }
 
-        if (artBytes != null && index in 0 until c.mediaItemCount) {
+        // Only embed Bitmap into MediaSession once STATE_READY so we never disrupt buffering
+        if (artBytes != null && index in 0 until c.mediaItemCount && c.playbackState == Player.STATE_READY) {
             val currentItem = c.getMediaItemAt(index)
-            if (currentItem.mediaMetadata.artworkData == null) {
+            if (currentItem.mediaMetadata.artworkData == null && currentItem.mediaId == song.id) {
                 c.replaceMediaItem(index, buildMediaItem(client, song, artBytes))
             }
         }

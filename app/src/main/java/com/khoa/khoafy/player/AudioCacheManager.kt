@@ -53,7 +53,7 @@ object AudioCacheManager {
 
     fun buildCacheDataSourceFactory(context: Context): CacheDataSource.Factory {
         val upstreamFactory = OkHttpDataSource.Factory(sharedOkHttpClient)
-            .setUserAgent("KhoaFy/1.0.0 (Android)")
+            .setUserAgent("KhoaFy/1.0.2 (Android)")
         return CacheDataSource.Factory()
             .setCache(getCache(context))
             .setUpstreamDataSourceFactory(upstreamFactory)
@@ -83,16 +83,23 @@ object AudioCacheManager {
         activeWriter = null
     }
 
+    /**
+     * Preloads ~1 minute of the next track into SimpleCache (Tempus-style):
+     * ~2 MB for M4A/OPUS/MP3 or ~6 MB for Lossless FLAC/WAV.
+     * When the track begins, playback starts in 0ms from disk cache and streams the remainder seamlessly.
+     */
     suspend fun preloadTrack(
         context: Context,
         streamUrl: String,
         key: String,
-        maxPreloadBytes: Long = 15L * 1024L * 1024L
+        isLossless: Boolean = false
     ) = withContext(Dispatchers.IO) {
         runCatching {
+            val targetBytes = if (isLossless) 6L * 1024L * 1024L else 2L * 1024L * 1024L
+            val readyThreshold = if (isLossless) 3L * 1024L * 1024L else 1L * 1024L * 1024L
             val cache = getCache(context)
-            val alreadyCached = cache.getCachedBytes(key, 0L, maxPreloadBytes)
-            if (alreadyCached >= 3L * 1024L * 1024L) {
+            val alreadyCached = cache.getCachedBytes(key, 0L, targetBytes)
+            if (alreadyCached >= readyThreshold) {
                 return@withContext
             }
 
@@ -103,7 +110,7 @@ object AudioCacheManager {
                 .setUri(Uri.parse(streamUrl))
                 .setKey(key)
                 .setPosition(0L)
-                .setLength(maxPreloadBytes)
+                .setLength(targetBytes)
                 .build()
 
             val writer = CacheWriter(dataSource, dataSpec, null, null)

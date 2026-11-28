@@ -995,7 +995,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.0.1", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.0.2", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -2849,12 +2849,20 @@ private fun MiniPlayerBar(
                 )
             }
             IconButton(onClick = onPlayPause) {
-                Icon(
-                    if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = "Phát/Tạm dừng",
-                    tint = SpotifyTextPrimary,
-                    modifier = Modifier.size(30.dp)
-                )
+                if (state.isBuffering && !state.isPlaying) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        color = SpotifyGreen,
+                        strokeWidth = 2.5.dp
+                    )
+                } else {
+                    Icon(
+                        if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = "Phát/Tạm dừng",
+                        tint = SpotifyTextPrimary,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
             }
             IconButton(onClick = onNext) {
                 Icon(
@@ -3166,6 +3174,7 @@ private fun NowPlayingScreen(
                                 positionMs = if (draggingPos != null) (draggingPos!! * duration).toLong() else state.positionMs,
                                 durationMs = state.durationMs,
                                 isPlaying = state.isPlaying,
+                                isBuffering = state.isBuffering,
                                 shuffleEnabled = state.shuffleEnabled,
                                 repeatMode = state.repeatMode,
                                 compact = true,
@@ -3323,6 +3332,7 @@ private fun NowPlayingScreen(
                         positionMs = if (draggingPos != null) (draggingPos!! * duration).toLong() else state.positionMs,
                         durationMs = state.durationMs,
                         isPlaying = state.isPlaying,
+                        isBuffering = state.isBuffering,
                         shuffleEnabled = state.shuffleEnabled,
                         repeatMode = state.repeatMode,
                         compact = false,
@@ -3349,6 +3359,7 @@ private fun SeekAndControls(
     positionMs: Long,
     durationMs: Long,
     isPlaying: Boolean,
+    isBuffering: Boolean = false,
     shuffleEnabled: Boolean,
     repeatMode: Int,
     compact: Boolean = false,
@@ -3403,12 +3414,20 @@ private fun SeekAndControls(
                     .clickable(onClick = onPlayPause),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = "Phát/Tạm dừng",
-                    tint = Color.Black,
-                    modifier = Modifier.size(if (compact) 34.dp else 42.dp)
-                )
+                if (isBuffering && !isPlaying) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(if (compact) 26.dp else 30.dp),
+                        color = Color.Black,
+                        strokeWidth = 3.dp
+                    )
+                } else {
+                    Icon(
+                        if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = "Phát/Tạm dừng",
+                        tint = Color.Black,
+                        modifier = Modifier.size(if (compact) 34.dp else 42.dp)
+                    )
+                }
             }
             IconButton(onClick = onNext, modifier = Modifier.size(if (compact) 44.dp else 52.dp)) {
                 Icon(

@@ -341,7 +341,7 @@ class SubsonicClient(val config: ServerConfig) {
         }
     }
 
-    suspend fun getSimilarSongs(seed: Song, count: Int = 25): List<Song> {
+    suspend fun getSimilarSongs(seed: Song, count: Int = 20): List<Song> {
         val collected = LinkedHashMap<String, Song>()
 
         // 1. Subsonic / Mirasonic getSimilarSongs2.view
@@ -366,7 +366,7 @@ class SubsonicClient(val config: ServerConfig) {
 
         // 3. Fallback to searching same artist on Mirasonic (YouTube Music + HDD)
         if (collected.size < 8 && seed.artist.isNotBlank() && seed.artist != "Nghệ sĩ không rõ") {
-            searchOnline(seed.artist).forEach { s ->
+            searchOnline(seed.artist, songCount = 20).forEach { s ->
                 if (s.id != seed.id && !s.title.equals(seed.title, ignoreCase = true)) {
                     collected[s.id] = s
                 }

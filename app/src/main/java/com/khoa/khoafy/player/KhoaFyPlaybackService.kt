@@ -26,13 +26,14 @@ class KhoaFyPlaybackService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
-        // Ultra-fast 250ms first-frame start + 60s ahead buffer (Tempus-style)
+        // Tempus-style progressive buffer: 200ms fast start, preload ~1 minute ahead (45s-60s)
+        // then smoothly continue loading during playback without saturating bandwidth
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 60_000,
-                /* maxBufferMs = */ 120_000,
-                /* bufferForPlaybackMs = */ 250,
-                /* bufferForPlaybackAfterRebufferMs = */ 1_000
+                /* minBufferMs = */ 45_000,
+                /* maxBufferMs = */ 60_000,
+                /* bufferForPlaybackMs = */ 200,
+                /* bufferForPlaybackAfterRebufferMs = */ 800
             )
             .setBackBuffer(15_000, true)
             .setPrioritizeTimeOverSizeThresholds(true)
