@@ -2381,6 +2381,42 @@ private fun LibraryTab(
 ) {
     val str = LocalStrings.current
     var filter by remember { mutableStateOf(LibraryFilter.PLAYLISTS) }
+    var pendingDeletePlaylist by remember { mutableStateOf<PlaylistItem?>(null) }
+
+    if (pendingDeletePlaylist != null) {
+        val targetPl = pendingDeletePlaylist!!
+        AlertDialog(
+            onDismissRequest = { pendingDeletePlaylist = null },
+            containerColor = SpotifySurface,
+            titleContentColor = SpotifyTextPrimary,
+            textContentColor = SpotifyTextPrimary,
+            title = { Text(str.deletePlaylistTitle, style = MaterialTheme.typography.titleLarge) },
+            text = {
+                Text(
+                    str.deletePlaylistBody(targetPl.name),
+                    color = SpotifyTextSecondary,
+                    fontSize = 14.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeletePlaylist(targetPl)
+                        pendingDeletePlaylist = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F)),
+                    shape = RoundedCornerShape(20.dp)
+                ) {
+                    Text(str.deleteLabel, color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeletePlaylist = null }) {
+                    Text(str.cancelLabel, color = SpotifyTextSecondary)
+                }
+            }
+        )
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -2439,43 +2475,6 @@ private fun LibraryTab(
                         }
                     }
                 }
-                var pendingDeletePlaylist by remember { mutableStateOf<PlaylistItem?>(null) }
-
-                if (pendingDeletePlaylist != null) {
-                    val targetPl = pendingDeletePlaylist!!
-                    AlertDialog(
-                        onDismissRequest = { pendingDeletePlaylist = null },
-                        containerColor = SpotifySurface,
-                        titleContentColor = SpotifyTextPrimary,
-                        textContentColor = SpotifyTextPrimary,
-                        title = { Text(str.deletePlaylistTitle, style = MaterialTheme.typography.titleLarge) },
-                        text = {
-                            Text(
-                                str.deletePlaylistBody(targetPl.name),
-                                color = SpotifyTextSecondary,
-                                fontSize = 14.sp
-                            )
-                        },
-                        confirmButton = {
-                            Button(
-                                onClick = {
-                                    onDeletePlaylist(targetPl)
-                                    pendingDeletePlaylist = null
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F)),
-                                shape = RoundedCornerShape(20.dp)
-                            ) {
-                                Text(str.deleteLabel, color = Color.White, fontWeight = FontWeight.Bold)
-                            }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { pendingDeletePlaylist = null }) {
-                                Text("Hủy", color = SpotifyTextSecondary)
-                            }
-                        }
-                    )
-                }
-
                 items(playlists, key = { it.id }) { pl ->
                     Row(
                         modifier = Modifier
@@ -2664,7 +2663,7 @@ private fun SongRowItem(
         CoverArtBox(
             url = coverUrl,
             contentDescription = song.title,
-            modifier = Modifier.size(if (compact) 44.dp else 52.dp).clip(RoundedCornerShape(6.dp))
+            modifier = Modifier.size(52.dp).clip(RoundedCornerShape(6.dp))
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
