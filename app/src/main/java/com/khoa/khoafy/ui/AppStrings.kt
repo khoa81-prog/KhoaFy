@@ -121,7 +121,13 @@ data class AppStrings(
     val downloadFailedMsg: String,
     val alreadyDownloadedMsg: String,
     val swipeUpForQueueHint: String,
-    val topSongsHeader: String
+    val topSongsHeader: String,
+    val sectionHomeLayout: String,
+    val homeLayoutTitle: String,
+    val homeLayoutSubtitle: String,
+    val homeLayoutDialogDesc: String,
+    val resetDefaultBtn: String,
+    val homeSecQuickGrid: String
 )
 
 val VietnameseStrings = AppStrings(
@@ -243,7 +249,13 @@ val VietnameseStrings = AppStrings(
     downloadFailedMsg = "Tải xuống thất bại, vui lòng thử lại",
     alreadyDownloadedMsg = "Bài hát đã được tải xuống",
     swipeUpForQueueHint = "Vuốt lên để mở danh sách phát",
-    topSongsHeader = "Bài hát hàng đầu"
+    topSongsHeader = "Bài hát hàng đầu",
+    sectionHomeLayout = "BỐ CỤC TRANG CHỦ",
+    homeLayoutTitle = "Tùy chỉnh bố cục Trang chủ",
+    homeLayoutSubtitle = "Bật/tắt và sắp xếp lại thứ tự các mục ngoài Trang chủ",
+    homeLayoutDialogDesc = "Bật hoặc tắt các mục muốn hiển thị và dùng mũi tên để đổi thứ tự trên Trang chủ.",
+    resetDefaultBtn = "Mặc định",
+    homeSecQuickGrid = "Lối tắt đầu trang (Yêu thích & Playlist)"
 )
 
 val EnglishStrings = AppStrings(
@@ -365,7 +377,13 @@ val EnglishStrings = AppStrings(
     downloadFailedMsg = "Download failed, please try again",
     alreadyDownloadedMsg = "Track is already downloaded",
     swipeUpForQueueHint = "Swipe up for play queue",
-    topSongsHeader = "Top Songs"
+    topSongsHeader = "Top Songs",
+    sectionHomeLayout = "HOME LAYOUT",
+    homeLayoutTitle = "Customize Home Layout",
+    homeLayoutSubtitle = "Show/hide and reorder sections on the Home screen",
+    homeLayoutDialogDesc = "Toggle sections on or off and use the arrows to change their order on Home.",
+    resetDefaultBtn = "Reset",
+    homeSecQuickGrid = "Quick Access Grid (Liked & Playlists)"
 )
 
 val LocalStrings = staticCompositionLocalOf { VietnameseStrings }

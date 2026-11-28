@@ -634,6 +634,151 @@ fun ImportPlaylistDialog(
 }
 
 @Composable
+private fun homeSectionDisplayName(sectionId: String): String {
+    val str = LocalStrings.current
+    return when (sectionId) {
+        HomeSectionIds.QUICK_GRID -> str.homeSecQuickGrid
+        HomeSectionIds.RECENTLY_PLAYED -> str.recentlyPlayed
+        HomeSectionIds.RECENT_ALBUMS -> str.recentAlbums
+        HomeSectionIds.MOST_PLAYED -> str.mostPlayed
+        HomeSectionIds.SELF_HOSTED -> str.selfHostedMusic
+        HomeSectionIds.ARTISTS -> str.favoriteArtists
+        HomeSectionIds.FAVORITE_SONGS -> str.favoriteSongs
+        HomeSectionIds.YOUR_PLAYLISTS -> str.yourPlaylists
+        HomeSectionIds.NEWEST_ALBUMS -> str.newlyAddedAlbums
+        HomeSectionIds.QUICK_PICKS -> str.quickPicks
+        else -> sectionId
+    }
+}
+
+@Composable
+fun HomeLayoutDialog(
+    settings: AppSettings,
+    onUpdateSettings: (AppSettings) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val str = LocalStrings.current
+    var order by remember(settings.homeSectionOrder) { mutableStateOf(settings.homeSectionOrder) }
+    var hidden by remember(settings.hiddenHomeSections) { mutableStateOf(settings.hiddenHomeSections) }
+
+    fun applyChange(newOrder: List<String>, newHidden: Set<String>) {
+        order = newOrder
+        hidden = newHidden
+        onUpdateSettings(settings.copy(homeSectionOrder = newOrder, hiddenHomeSections = newHidden))
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SpotifySurface,
+        titleContentColor = SpotifyTextPrimary,
+        textContentColor = SpotifyTextPrimary,
+        title = {
+            Column {
+                Text(str.homeLayoutTitle, style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(4.dp))
+                Text(str.homeLayoutDialogDesc, color = SpotifyTextSecondary, fontSize = 12.sp)
+            }
+        },
+        text = {
+            LazyColumn(
+                modifier = Modifier.heightIn(max = 420.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                itemsIndexed(order, key = { _, id -> id }) { idx, secId ->
+                    val isVisible = secId !in hidden
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(SpotifySurfaceLight)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                homeSectionDisplayName(secId),
+                                color = if (isVisible) SpotifyTextPrimary else SpotifyTextSecondary,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                if (idx > 0) {
+                                    val mutable = order.toMutableList()
+                                    val item = mutable.removeAt(idx)
+                                    mutable.add(idx - 1, item)
+                                    applyChange(mutable, hidden)
+                                }
+                            },
+                            enabled = idx > 0,
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.ArrowUpward,
+                                contentDescription = "Up",
+                                tint = if (idx > 0) SpotifyTextPrimary else Color.White.copy(alpha = 0.2f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                if (idx < order.lastIndex) {
+                                    val mutable = order.toMutableList()
+                                    val item = mutable.removeAt(idx)
+                                    mutable.add(idx + 1, item)
+                                    applyChange(mutable, hidden)
+                                }
+                            },
+                            enabled = idx < order.lastIndex,
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.ArrowDownward,
+                                contentDescription = "Down",
+                                tint = if (idx < order.lastIndex) SpotifyTextPrimary else Color.White.copy(alpha = 0.2f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Switch(
+                            checked = isVisible,
+                            onCheckedChange = { checked ->
+                                val nextHidden = if (checked) hidden - secId else hidden + secId
+                                applyChange(order, nextHidden)
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.Black,
+                                checkedTrackColor = SpotifyGreen
+                            )
+                        )
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = {
+                    applyChange(HomeSectionIds.DEFAULT_ORDER, emptySet())
+                }
+            ) {
+                Text(str.resetDefaultBtn, color = SpotifyTextSecondary)
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen),
+                shape = RoundedCornerShape(20.dp)
+            ) {
+                Text(str.closeLabel, color = Color.Black, fontWeight = FontWeight.Bold)
+            }
+        }
+    )
+}
+
+@Composable
 fun SettingsScreen(
     client: SubsonicClient,
     state: PlaybackUiState,
@@ -655,6 +800,16 @@ fun SettingsScreen(
             client = client,
             onImported = onPlaylistsUpdated,
             onDismiss = { showImportPlaylist = false }
+        )
+    }
+
+    var showHomeLayout by remember { mutableStateOf(false) }
+
+    if (showHomeLayout) {
+        HomeLayoutDialog(
+            settings = state.settings,
+            onUpdateSettings = { updated -> player.updateSettings(updated) },
+            onDismiss = { showHomeLayout = false }
         )
     }
 
@@ -769,6 +924,46 @@ fun SettingsScreen(
                             )
                         }
                     }
+                }
+            }
+
+            // 1.3 Customize Home Layout
+            item {
+                Text(str.sectionHomeLayout, color = SpotifyTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(SpotifySurface)
+                        .clickable { showHomeLayout = true }
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(SpotifyGreen.copy(alpha = 0.18f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.DashboardCustomize, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(24.dp))
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            str.homeLayoutTitle,
+                            color = SpotifyTextPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp
+                        )
+                        Text(
+                            str.homeLayoutSubtitle,
+                            color = SpotifyTextSecondary,
+                            fontSize = 12.sp
+                        )
+                    }
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = SpotifyTextSecondary)
                 }
             }
 
@@ -997,7 +1192,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.1.0", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.1.1", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -1415,15 +1610,16 @@ private fun MainShell(
     var showQueue by remember { mutableStateOf(false) }
 
     // Home & Library Data
-    var randomSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
-    var selfHostedLosslessSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
-    var newestAlbums by remember { mutableStateOf<List<AlbumItem>>(emptyList()) }
-    var recentAlbums by remember { mutableStateOf<List<AlbumItem>>(emptyList()) }
-    var mostPlayedAlbums by remember { mutableStateOf<List<AlbumItem>>(emptyList()) }
-    var playlists by remember { mutableStateOf<List<PlaylistItem>>(emptyList()) }
-    var starredData by remember { mutableStateOf(StarredData()) }
-    var allArtists by remember { mutableStateOf<List<ArtistItem>>(emptyList()) }
-    var isRefreshing by remember { mutableStateOf(false) }
+    val initialHomeCache = remember(client.config.url, client.config.username) { prefs.loadHomeCache() }
+    var randomSongs by remember { mutableStateOf(initialHomeCache?.randomSongs ?: emptyList()) }
+    var selfHostedLosslessSongs by remember { mutableStateOf(initialHomeCache?.selfHostedLosslessSongs ?: emptyList()) }
+    var newestAlbums by remember { mutableStateOf(initialHomeCache?.newestAlbums ?: emptyList()) }
+    var recentAlbums by remember { mutableStateOf(initialHomeCache?.recentAlbums ?: emptyList()) }
+    var mostPlayedAlbums by remember { mutableStateOf(initialHomeCache?.mostPlayedAlbums ?: emptyList()) }
+    var playlists by remember { mutableStateOf(initialHomeCache?.playlists ?: emptyList()) }
+    var starredData by remember { mutableStateOf(initialHomeCache?.starredData ?: StarredData()) }
+    var allArtists by remember { mutableStateOf(initialHomeCache?.allArtists ?: emptyList()) }
+    var isRefreshing by remember { mutableStateOf(initialHomeCache == null) }
 
     var detailTitle by remember { mutableStateOf<String?>(null) }
     var detailSubtitle by remember { mutableStateOf<String?>(null) }
@@ -1446,17 +1642,40 @@ private fun MainShell(
             val dStarred = async { client.getStarred2() }
             val dArtists = async { client.getArtists() }
 
-            randomSongs = dRandom.await()
-            selfHostedLosslessSongs = dLossless.await()
-            newestAlbums = dNewest.await()
-            recentAlbums = dRecent.await()
-            mostPlayedAlbums = dFrequent.await()
-            playlists = dPlaylists.await()
+            val fRandom = dRandom.await()
+            val fLossless = dLossless.await()
+            val fNewest = dNewest.await()
+            val fRecent = dRecent.await()
+            val fFrequent = dFrequent.await()
+            val fPlaylists = dPlaylists.await()
             val st = dStarred.await()
+            val fArtists = dArtists.await()
+
+            randomSongs = fRandom
+            selfHostedLosslessSongs = fLossless
+            newestAlbums = fNewest
+            recentAlbums = fRecent
+            mostPlayedAlbums = fFrequent
+            playlists = fPlaylists
             starredData = st
             player.updateStarredIds(st.songs.map { it.id }.toSet())
-            allArtists = dArtists.await()
+            allArtists = fArtists
             isRefreshing = false
+
+            withContext(Dispatchers.IO) {
+                prefs.saveHomeCache(
+                    HomeCacheSnapshot(
+                        randomSongs = fRandom,
+                        selfHostedLosslessSongs = fLossless,
+                        newestAlbums = fNewest,
+                        recentAlbums = fRecent,
+                        mostPlayedAlbums = fFrequent,
+                        playlists = fPlaylists,
+                        starredData = st,
+                        allArtists = fArtists
+                    )
+                )
+            }
         }
     }
 
@@ -1467,6 +1686,9 @@ private fun MainShell(
     }
 
     LaunchedEffect(client) {
+        if (starredData.songs.isNotEmpty()) {
+            player.updateStarredIds(starredData.songs.map { it.id }.toSet())
+        }
         loadAllData()
     }
 
@@ -1688,8 +1910,11 @@ private fun MainShell(
                             onOpenSpeakers = { showSpeakerPicker = true },
                             onOpenSettings = { showSettings = true },
                             onRefresh = { loadAllData() },
+                            homeSectionOrder = playbackState.settings.homeSectionOrder,
+                            hiddenHomeSections = playbackState.settings.hiddenHomeSections,
                             onShuffleSelfHosted = { shuffleSelfHosted() },
                             onPlaySong = { list, idx -> player.playQueue(client, list, idx) },
+                            onPlayWithRadio = { song -> player.playSingleWithRadio(client, song) },
                             onPlayNext = handlePlayNext,
                             onOpenAlbum = openAlbum,
                             onOpenPlaylist = openPlaylist,
@@ -1922,11 +2147,14 @@ private fun HomeTab(
     isRefreshing: Boolean,
     currentSongId: String?,
     isCasting: Boolean,
+    homeSectionOrder: List<String>,
+    hiddenHomeSections: Set<String>,
     onOpenSpeakers: () -> Unit,
     onOpenSettings: () -> Unit,
     onRefresh: () -> Unit,
     onShuffleSelfHosted: () -> Unit,
     onPlaySong: (List<Song>, Int) -> Unit,
+    onPlayWithRadio: (Song) -> Unit,
     onPlayNext: (Song) -> Unit,
     onOpenAlbum: (AlbumItem) -> Unit,
     onOpenPlaylist: (PlaylistItem) -> Unit,
@@ -1937,6 +2165,9 @@ private fun HomeTab(
     var selectedFilter by remember { mutableStateOf(HomeFilter.ALL) }
     val displayArtists = remember(starredData.artists, allArtists) {
         if (starredData.artists.isNotEmpty()) starredData.artists else allArtists.take(15)
+    }
+    val visibleSections = remember(homeSectionOrder, hiddenHomeSections) {
+        homeSectionOrder.filter { it !in hiddenHomeSections }
     }
 
     LazyColumn(
@@ -1960,15 +2191,15 @@ private fun HomeTab(
                     IconButton(onClick = onOpenSpeakers) {
                         Icon(
                             if (isCasting) Icons.Rounded.CastConnected else Icons.Rounded.Cast,
-                            contentDescription = "Chọn loa UPnP/DLNA",
+                            contentDescription = "Cast",
                             tint = if (isCasting) SpotifyGreen else SpotifyTextPrimary
                         )
                     }
                     IconButton(onClick = onRefresh) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Tải lại", tint = SpotifyTextPrimary)
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = SpotifyTextPrimary)
                     }
                     IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Rounded.Settings, contentDescription = "Cài đặt", tint = SpotifyTextPrimary)
+                        Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = SpotifyTextPrimary)
                     }
                 }
             }
@@ -2005,279 +2236,294 @@ private fun HomeTab(
             }
         }
 
-        // Spotify 2-Column Quick Access Grid
-        if (selectedFilter == HomeFilter.ALL && (playlists.isNotEmpty() || starredData.songs.isNotEmpty())) {
-            item {
-                val quickCards = buildList {
-                    if (starredData.songs.isNotEmpty()) {
-                        add(Triple("Bài hát đã thích", null as String?, { onOpenLikedSongs() }))
-                    }
-                    playlists.take(if (starredData.songs.isNotEmpty()) 5 else 6).forEach { pl ->
-                        add(Triple(pl.name, client.getCoverArtUrl(pl.coverArtId, 200), { onOpenPlaylist(pl) }))
+        // Dynamically ordered & toggleable Home sections
+        visibleSections.forEach { sectionId ->
+            when (sectionId) {
+                HomeSectionIds.QUICK_GRID -> {
+                    if (selectedFilter == HomeFilter.ALL && (playlists.isNotEmpty() || starredData.songs.isNotEmpty())) {
+                        item(key = "sec_quick_grid") {
+                            val quickCards = buildList {
+                                if (starredData.songs.isNotEmpty()) {
+                                    add(Triple(str.likedSongs, null as String?, { onOpenLikedSongs() }))
+                                }
+                                playlists.take(if (starredData.songs.isNotEmpty()) 5 else 6).forEach { pl ->
+                                    add(Triple(pl.name, client.getCoverArtUrl(pl.coverArtId, 200), { onOpenPlaylist(pl) }))
+                                }
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                quickCards.chunked(2).forEach { rowItems ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        rowItems.forEach { (title, url, action) ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(56.dp)
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(SpotifySurfaceLight)
+                                                    .clickable(onClick = action),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                if (title == str.likedSongs && url == null) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(56.dp)
+                                                            .background(
+                                                                Brush.linearGradient(listOf(Color(0xFF450AF5), Color(0xFFC4EFD9)))
+                                                            ),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(Icons.Rounded.Favorite, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+                                                    }
+                                                } else {
+                                                    CoverArtBox(
+                                                        url = url,
+                                                        contentDescription = title,
+                                                        modifier = Modifier.size(56.dp),
+                                                        fallbackIcon = Icons.Rounded.QueueMusic
+                                                    )
+                                                }
+                                                Spacer(Modifier.width(10.dp))
+                                                Text(
+                                                    title,
+                                                    color = SpotifyTextPrimary,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 13.sp,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                                )
+                                            }
+                                        }
+                                        if (rowItems.size == 1) {
+                                            Spacer(Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    quickCards.chunked(2).forEach { rowItems ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            rowItems.forEach { (title, url, action) ->
-                                Row(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(56.dp)
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(SpotifySurfaceLight)
-                                        .clickable(onClick = action),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    if (title == "Bài hát đã thích") {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(56.dp)
-                                                .background(
-                                                    Brush.linearGradient(listOf(Color(0xFF450AF5), Color(0xFFC4EFD9)))
-                                                ),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(Icons.Rounded.Favorite, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
-                                        }
-                                    } else {
-                                        CoverArtBox(
-                                            url = url,
-                                            contentDescription = title,
-                                            modifier = Modifier.size(56.dp),
-                                            fallbackIcon = Icons.Rounded.QueueMusic
-                                        )
-                                    }
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(
-                                        title,
-                                        color = SpotifyTextPrimary,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 13.sp,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+
+                HomeSectionIds.RECENTLY_PLAYED -> {
+                    if ((selectedFilter == HomeFilter.ALL || selectedFilter == HomeFilter.RECENT) && recentlyPlayedLocal.isNotEmpty()) {
+                        item(key = "sec_recently_played") {
+                            SectionHeader(str.recentlyPlayed)
+                            Spacer(Modifier.height(10.dp))
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                items(recentlyPlayedLocal.take(15), key = { it.id }) { song ->
+                                    SongSquareCard(
+                                        song = song,
+                                        coverUrl = client.getCoverArtUrl(song.coverArtId, 400),
+                                        isPlayingThis = song.id == currentSongId,
+                                        showQualityTag = false,
+                                        // Start Smart Radio of similar tracks/artist instead of queueing mixed recent history!
+                                        onClick = { onPlayWithRadio(song) }
                                     )
                                 }
                             }
-                            if (rowItems.size == 1) {
-                                Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+
+                HomeSectionIds.RECENT_ALBUMS -> {
+                    if ((selectedFilter == HomeFilter.ALL || selectedFilter == HomeFilter.RECENT) && recentAlbums.isNotEmpty()) {
+                        item(key = "sec_recent_albums") {
+                            SectionHeader(str.recentAlbums)
+                            Spacer(Modifier.height(10.dp))
+                            AlbumCarousel(client, recentAlbums, onOpenAlbum)
+                        }
+                    }
+                }
+
+                HomeSectionIds.MOST_PLAYED -> {
+                    if ((selectedFilter == HomeFilter.ALL || selectedFilter == HomeFilter.MOST_PLAYED) && mostPlayedAlbums.isNotEmpty()) {
+                        item(key = "sec_most_played") {
+                            SectionHeader(str.mostPlayed)
+                            Spacer(Modifier.height(10.dp))
+                            AlbumCarousel(client, mostPlayedAlbums, onOpenAlbum)
+                        }
+                    }
+                }
+
+                HomeSectionIds.SELF_HOSTED -> {
+                    if ((selectedFilter == HomeFilter.ALL || selectedFilter == HomeFilter.SELF_HOSTED) && selfHostedLosslessSongs.isNotEmpty()) {
+                        item(key = "sec_self_hosted") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    SectionHeader(str.selfHostedMusic)
+                                    Spacer(Modifier.width(8.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(LosslessGold.copy(alpha = 0.18f))
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            "LOSSLESS",
+                                            color = LosslessGold,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.5.sp
+                                        )
+                                    }
+                                }
+                                IconButton(onClick = onShuffleSelfHosted, modifier = Modifier.size(34.dp)) {
+                                    Icon(
+                                        Icons.Rounded.Shuffle,
+                                        contentDescription = "Shuffle",
+                                        tint = SpotifyGreen,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                itemsIndexed(selfHostedLosslessSongs) { idx, song ->
+                                    SongSquareCard(
+                                        song = song,
+                                        coverUrl = client.getCoverArtUrl(song.coverArtId, 400),
+                                        isPlayingThis = song.id == currentSongId,
+                                        showQualityTag = true,
+                                        onClick = { onPlaySong(selfHostedLosslessSongs, idx) }
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
-        }
 
-        // 1. Đã phát gần đây & Album nghe gần đây
-        if (selectedFilter == HomeFilter.ALL || selectedFilter == HomeFilter.RECENT) {
-            if (recentlyPlayedLocal.isNotEmpty()) {
-                item {
-                    SectionHeader(str.recentlyPlayed)
-                    Spacer(Modifier.height(10.dp))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        itemsIndexed(recentlyPlayedLocal.take(15)) { idx, song ->
-                            SongSquareCard(
+                HomeSectionIds.ARTISTS -> {
+                    if ((selectedFilter == HomeFilter.ALL || selectedFilter == HomeFilter.ARTISTS || selectedFilter == HomeFilter.FAVORITES) && displayArtists.isNotEmpty()) {
+                        item(key = "sec_artists") {
+                            SectionHeader(if (starredData.artists.isNotEmpty()) str.favoriteArtists else str.featuredArtists)
+                            Spacer(Modifier.height(10.dp))
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                items(displayArtists) { artist ->
+                                    Column(
+                                        modifier = Modifier
+                                            .width(118.dp)
+                                            .clickable { onOpenArtist(artist) },
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        CoverArtBox(
+                                            url = client.getCoverArtUrl(artist.coverArtId, 300),
+                                            contentDescription = artist.name,
+                                            modifier = Modifier.size(112.dp).clip(CircleShape),
+                                            fallbackIcon = Icons.Rounded.Person,
+                                            fallbackGradient = listOf(Color(0xFF2B4C3B), Color(0xFF1A1A1A))
+                                        )
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(
+                                            artist.name,
+                                            color = SpotifyTextPrimary,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(str.artistLabel, color = SpotifyTextSecondary, fontSize = 11.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HomeSectionIds.FAVORITE_SONGS -> {
+                    if ((selectedFilter == HomeFilter.ALL || selectedFilter == HomeFilter.FAVORITES) && starredData.songs.isNotEmpty()) {
+                        item(key = "sec_fav_header") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                SectionHeader(str.favoriteSongs)
+                                TextButton(onClick = onOpenLikedSongs) {
+                                    Text(str.seeAll, color = SpotifyTextSecondary, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                        itemsIndexed(starredData.songs.take(6)) { idx, song ->
+                            SongRowItem(
                                 song = song,
-                                coverUrl = client.getCoverArtUrl(song.coverArtId, 400),
+                                coverUrl = client.getCoverArtUrl(song.coverArtId, 200),
                                 isPlayingThis = song.id == currentSongId,
-                                showQualityTag = false,
-                                onClick = { onPlaySong(recentlyPlayedLocal, idx) }
+                                onClick = { onPlaySong(starredData.songs, idx) },
+                                onPlayNext = { onPlayNext(song) }
                             )
                         }
                     }
                 }
-            }
 
-            if (recentAlbums.isNotEmpty()) {
-                item {
-                    SectionHeader(str.recentAlbums)
-                    Spacer(Modifier.height(10.dp))
-                    AlbumCarousel(client, recentAlbums, onOpenAlbum)
-                }
-            }
-        }
-
-        // 2. Phát nhiều nhất
-        if ((selectedFilter == HomeFilter.ALL || selectedFilter == HomeFilter.MOST_PLAYED) && mostPlayedAlbums.isNotEmpty()) {
-            item {
-                SectionHeader(str.mostPlayed)
-                Spacer(Modifier.height(10.dp))
-                AlbumCarousel(client, mostPlayedAlbums, onOpenAlbum)
-            }
-        }
-
-        // 3. Nhạc Tự Host (Random Lossless từ HDD — nằm ngay dưới 2 mục trên!)
-        if ((selectedFilter == HomeFilter.ALL || selectedFilter == HomeFilter.SELF_HOSTED) && selfHostedLosslessSongs.isNotEmpty()) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        SectionHeader(str.selfHostedMusic)
-                        Spacer(Modifier.width(8.dp))
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(LosslessGold.copy(alpha = 0.18f))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                "LOSSLESS",
-                                color = LosslessGold,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.5.sp
-                            )
-                        }
-                    }
-                    IconButton(onClick = onShuffleSelfHosted, modifier = Modifier.size(34.dp)) {
-                        Icon(
-                            Icons.Rounded.Shuffle,
-                            contentDescription = "Xào lại nhạc HDD",
-                            tint = SpotifyGreen,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    itemsIndexed(selfHostedLosslessSongs) { idx, song ->
-                        SongSquareCard(
-                            song = song,
-                            coverUrl = client.getCoverArtUrl(song.coverArtId, 400),
-                            isPlayingThis = song.id == currentSongId,
-                            showQualityTag = true,
-                            onClick = { onPlaySong(selfHostedLosslessSongs, idx) }
-                        )
-                    }
-                }
-            }
-        }
-
-        // 4. Nghệ sĩ yêu thích / nổi bật
-        if ((selectedFilter == HomeFilter.ALL || selectedFilter == HomeFilter.ARTISTS || selectedFilter == HomeFilter.FAVORITES) && displayArtists.isNotEmpty()) {
-            item {
-                SectionHeader(if (starredData.artists.isNotEmpty()) str.favoriteArtists else str.featuredArtists)
-                Spacer(Modifier.height(10.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    items(displayArtists) { artist ->
-                        Column(
-                            modifier = Modifier
-                                .width(118.dp)
-                                .clickable { onOpenArtist(artist) },
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            CoverArtBox(
-                                url = client.getCoverArtUrl(artist.coverArtId, 300),
-                                contentDescription = artist.name,
-                                modifier = Modifier.size(112.dp).clip(CircleShape),
-                                fallbackIcon = Icons.Rounded.Person,
-                                fallbackGradient = listOf(Color(0xFF2B4C3B), Color(0xFF1A1A1A))
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                artist.name,
-                                color = SpotifyTextPrimary,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(str.artistLabel, color = SpotifyTextSecondary, fontSize = 11.sp)
+                HomeSectionIds.YOUR_PLAYLISTS -> {
+                    if (selectedFilter == HomeFilter.ALL && playlists.isNotEmpty()) {
+                        item(key = "sec_playlists") {
+                            SectionHeader(str.yourPlaylists)
+                            Spacer(Modifier.height(10.dp))
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                items(playlists) { pl ->
+                                    Column(
+                                        modifier = Modifier
+                                            .width(136.dp)
+                                            .clickable { onOpenPlaylist(pl) }
+                                    ) {
+                                        CoverArtBox(
+                                            url = client.getCoverArtUrl(pl.coverArtId, 400),
+                                            contentDescription = pl.name,
+                                            modifier = Modifier.size(136.dp).clip(RoundedCornerShape(8.dp)),
+                                            fallbackIcon = Icons.Rounded.QueueMusic,
+                                            fallbackGradient = listOf(Color(0xFF1E3A5F), Color(0xFF151515))
+                                        )
+                                        Spacer(Modifier.height(7.dp))
+                                        Text(
+                                            pl.name,
+                                            color = SpotifyTextPrimary,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(str.songsCount(pl.songCount), color = SpotifyTextSecondary, fontSize = 12.sp)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-            }
-        }
 
-        // 5. Bài hát yêu thích
-        if ((selectedFilter == HomeFilter.ALL || selectedFilter == HomeFilter.FAVORITES) && starredData.songs.isNotEmpty()) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    SectionHeader(str.favoriteSongs)
-                    TextButton(onClick = onOpenLikedSongs) {
-                        Text(str.seeAll, color = SpotifyTextSecondary, fontSize = 12.sp)
-                    }
-                }
-            }
-            itemsIndexed(starredData.songs.take(6)) { idx, song ->
-                SongRowItem(
-                    song = song,
-                    coverUrl = client.getCoverArtUrl(song.coverArtId, 200),
-                    isPlayingThis = song.id == currentSongId,
-                    onClick = { onPlaySong(starredData.songs, idx) },
-                    onPlayNext = { onPlayNext(song) }
-                )
-            }
-        }
-
-        // 6. Playlist của bạn
-        if (selectedFilter == HomeFilter.ALL && playlists.isNotEmpty()) {
-            item {
-                SectionHeader(str.yourPlaylists)
-                Spacer(Modifier.height(10.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(playlists) { pl ->
-                        Column(
-                            modifier = Modifier
-                                .width(136.dp)
-                                .clickable { onOpenPlaylist(pl) }
-                        ) {
-                            CoverArtBox(
-                                url = client.getCoverArtUrl(pl.coverArtId, 400),
-                                contentDescription = pl.name,
-                                modifier = Modifier.size(136.dp).clip(RoundedCornerShape(8.dp)),
-                                fallbackIcon = Icons.Rounded.QueueMusic,
-                                fallbackGradient = listOf(Color(0xFF1E3A5F), Color(0xFF151515))
-                            )
-                            Spacer(Modifier.height(7.dp))
-                            Text(
-                                pl.name,
-                                color = SpotifyTextPrimary,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(str.songsCount(pl.songCount), color = SpotifyTextSecondary, fontSize = 12.sp)
+                HomeSectionIds.NEWEST_ALBUMS -> {
+                    if (selectedFilter == HomeFilter.ALL && newestAlbums.isNotEmpty()) {
+                        item(key = "sec_newest_albums") {
+                            SectionHeader(str.newlyAddedAlbums)
+                            Spacer(Modifier.height(10.dp))
+                            AlbumCarousel(client, newestAlbums, onOpenAlbum)
                         }
                     }
                 }
-            }
-        }
 
-        // 7. Album mới thêm
-        if (selectedFilter == HomeFilter.ALL && newestAlbums.isNotEmpty()) {
-            item {
-                SectionHeader(str.newlyAddedAlbums)
-                Spacer(Modifier.height(10.dp))
-                AlbumCarousel(client, newestAlbums, onOpenAlbum)
-            }
-        }
-
-        // 8. Gợi ý nghe nhanh
-        if (selectedFilter == HomeFilter.ALL && randomSongs.isNotEmpty()) {
-            item {
-                SectionHeader(str.quickPicks)
-            }
-            itemsIndexed(randomSongs) { idx, song ->
-                SongRowItem(
-                    song = song,
-                    coverUrl = client.getCoverArtUrl(song.coverArtId, 200),
-                    isPlayingThis = song.id == currentSongId,
-                    onClick = { onPlaySong(randomSongs, idx) },
-                    onPlayNext = { onPlayNext(song) }
-                )
+                HomeSectionIds.QUICK_PICKS -> {
+                    if (selectedFilter == HomeFilter.ALL && randomSongs.isNotEmpty()) {
+                        item(key = "sec_quick_picks_header") {
+                            SectionHeader(str.quickPicks)
+                        }
+                        items(randomSongs, key = { "qp_${it.id}" }) { song ->
+                            SongRowItem(
+                                song = song,
+                                coverUrl = client.getCoverArtUrl(song.coverArtId, 200),
+                                isPlayingThis = song.id == currentSongId,
+                                onClick = { onPlayWithRadio(song) },
+                                onPlayNext = { onPlayNext(song) }
+                            )
+                        }
+                    }
+                }
             }
         }
     }

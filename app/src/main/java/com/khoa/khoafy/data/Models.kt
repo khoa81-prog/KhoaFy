@@ -9,11 +9,50 @@ data class ServerConfig(
         get() = url.isNotBlank() && username.isNotBlank() && password.isNotBlank()
 }
 
+object HomeSectionIds {
+    const val QUICK_GRID = "quick_grid"
+    const val RECENTLY_PLAYED = "recently_played"
+    const val RECENT_ALBUMS = "recent_albums"
+    const val MOST_PLAYED = "most_played"
+    const val SELF_HOSTED = "self_hosted"
+    const val ARTISTS = "artists"
+    const val FAVORITE_SONGS = "favorite_songs"
+    const val YOUR_PLAYLISTS = "your_playlists"
+    const val NEWEST_ALBUMS = "newest_albums"
+    const val QUICK_PICKS = "quick_picks"
+
+    val DEFAULT_ORDER = listOf(
+        QUICK_GRID,
+        RECENTLY_PLAYED,
+        RECENT_ALBUMS,
+        MOST_PLAYED,
+        SELF_HOSTED,
+        ARTISTS,
+        FAVORITE_SONGS,
+        YOUR_PLAYLISTS,
+        NEWEST_ALBUMS,
+        QUICK_PICKS
+    )
+}
+
 data class AppSettings(
     val maxBitRateKbps: Int = 0, // 0 = Lossless / Original
     val keepScreenOn: Boolean = false,
     val autoPlaySimilar: Boolean = true,
-    val language: String = "vi" // "vi" or "en"
+    val language: String = "vi", // "vi" or "en"
+    val homeSectionOrder: List<String> = HomeSectionIds.DEFAULT_ORDER,
+    val hiddenHomeSections: Set<String> = emptySet()
+)
+
+data class HomeCacheSnapshot(
+    val randomSongs: List<Song> = emptyList(),
+    val selfHostedLosslessSongs: List<Song> = emptyList(),
+    val newestAlbums: List<AlbumItem> = emptyList(),
+    val recentAlbums: List<AlbumItem> = emptyList(),
+    val mostPlayedAlbums: List<AlbumItem> = emptyList(),
+    val playlists: List<PlaylistItem> = emptyList(),
+    val starredData: StarredData = StarredData(),
+    val allArtists: List<ArtistItem> = emptyList()
 )
 
 data class Song(
