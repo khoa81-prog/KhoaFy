@@ -1629,7 +1629,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.3.1", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.3.2", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -2091,28 +2091,37 @@ private fun MainShell(
             val st = dStarred.await()
             val fArtists = dArtists.await()
 
-            randomSongs = fRandom
-            selfHostedLosslessSongs = fLossless
-            newestAlbums = fNewest
-            recentAlbums = fRecent
-            mostPlayedAlbums = fFrequent
-            playlists = fPlaylists
-            starredData = st
-            player.updateStarredIds(st.songs.map { it.id }.toSet())
-            allArtists = fArtists
+            val resolvedRandom = if (fRandom.isNotEmpty()) fRandom else randomSongs
+            val resolvedLossless = if (fLossless.isNotEmpty()) fLossless else selfHostedLosslessSongs
+            val resolvedNewest = if (fNewest.isNotEmpty()) fNewest else newestAlbums
+            val resolvedRecent = if (fRecent.isNotEmpty()) fRecent else recentAlbums
+            val resolvedFrequent = if (fFrequent.isNotEmpty()) fFrequent else mostPlayedAlbums
+            val resolvedPlaylists = if (fPlaylists.isNotEmpty()) fPlaylists else playlists
+            val resolvedStarred = if (st.songs.isNotEmpty() || st.albums.isNotEmpty() || st.artists.isNotEmpty()) st else starredData
+            val resolvedArtists = if (fArtists.isNotEmpty()) fArtists else allArtists
+
+            randomSongs = resolvedRandom
+            selfHostedLosslessSongs = resolvedLossless
+            newestAlbums = resolvedNewest
+            recentAlbums = resolvedRecent
+            mostPlayedAlbums = resolvedFrequent
+            playlists = resolvedPlaylists
+            starredData = resolvedStarred
+            player.updateStarredIds(resolvedStarred.songs.map { it.id }.toSet())
+            allArtists = resolvedArtists
             isRefreshing = false
 
             withContext(Dispatchers.IO) {
                 prefs.saveHomeCache(
                     HomeCacheSnapshot(
-                        randomSongs = fRandom,
-                        selfHostedLosslessSongs = fLossless,
-                        newestAlbums = fNewest,
-                        recentAlbums = fRecent,
-                        mostPlayedAlbums = fFrequent,
-                        playlists = fPlaylists,
-                        starredData = st,
-                        allArtists = fArtists
+                        randomSongs = resolvedRandom,
+                        selfHostedLosslessSongs = resolvedLossless,
+                        newestAlbums = resolvedNewest,
+                        recentAlbums = resolvedRecent,
+                        mostPlayedAlbums = resolvedFrequent,
+                        playlists = resolvedPlaylists,
+                        starredData = resolvedStarred,
+                        allArtists = resolvedArtists
                     )
                 )
             }
@@ -2707,6 +2716,15 @@ private fun HomeTab(
     val dailyMixes = remember(recentlyPlayedLocal, starredData.songs, selfHostedLosslessSongs, randomSongs) {
         buildDailyMixes(recentlyPlayedLocal, starredData.songs, selfHostedLosslessSongs, randomSongs)
     }
+    val quickPool = remember(randomSongs, starredData.songs, selfHostedLosslessSongs, recentlyPlayedLocal) {
+        if (randomSongs.size >= 8) {
+            randomSongs.take(20)
+        } else {
+            (randomSongs + starredData.songs + selfHostedLosslessSongs + recentlyPlayedLocal)
+                .distinctBy { it.id }
+                .take(20)
+        }
+    }
     val visibleSections = remember(homeSectionOrder, hiddenHomeSections) {
         homeSectionOrder.filter { it !in hiddenHomeSections }
     }
@@ -3183,9 +3201,8 @@ private fun HomeTab(
                 }
 
                 HomeSectionIds.QUICK_PICKS -> {
-                    if (selectedFilter == HomeFilter.ALL && randomSongs.isNotEmpty()) {
+                    if (selectedFilter == HomeFilter.ALL && quickPool.isNotEmpty()) {
                         item(key = "sec_quick_picks_pager") {
-                            val quickPool = remember(randomSongs) { randomSongs.take(20) }
                             val columns = remember(quickPool) { quickPool.chunked(4) }
                             val colWidth = if (isWideHome) {
                                 360.dp
