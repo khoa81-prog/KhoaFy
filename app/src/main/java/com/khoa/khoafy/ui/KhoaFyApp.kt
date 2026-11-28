@@ -1901,6 +1901,7 @@ fun KhoaFyApp(
             )
         }
     }
+    }
 }
 
 @Composable
@@ -2008,7 +2009,6 @@ private fun LoginScreen(onLoginSuccess: (ServerConfig) -> Unit) {
                 }
             }
         }
-    }
     }
 }
 
@@ -3146,7 +3146,7 @@ private fun HomeTab(
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 SectionHeader(str.quickPicks)
                                 Spacer(Modifier.height(4.dp))
-                                randomSongs.chunked(2).forEach { pair ->
+                                randomSongs.take(12).chunked(2).forEach { pair ->
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
