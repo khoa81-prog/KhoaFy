@@ -1,6 +1,7 @@
-# KhoaFy v1.1.1 (Smart Radio for Recently Played + Customizable Home Layout + 0ms Home Cache)
+# KhoaFy v1.2.0 (Cleaner Home Typography + 2-Column Quick Picks + GitHub Auto-Updater + Marquee Titles)
 
-## Nâng cấp trong v1.1.1
-- **Sửa hàng chờ khi bấm bài trong "Đã phát gần đây"**: Bấm phát một bài bất kỳ ở *Đã phát gần đây* (hoặc *Gợi ý nghe nhanh*) sẽ khởi tạo **Smart Radio** kéo 20 bài tương tự / cùng nghệ sĩ từ Mirasonic thay vì nạp lẫn lộn lịch sử nghe cũ.
-- **Tùy chỉnh bố cục Trang chủ trong Cài đặt**: Bật/tắt từng mục và dùng mũi tên sắp xếp lại thứ tự hiển thị ngoài Trang chủ theo sở thích, kèm nút khôi phục mặc định.
-- **Cache Trang chủ 0ms (`khoafy_home_cache.json`)**: Lưu đệm toàn bộ dữ liệu Trang chủ trên máy để mỗi lần mở app hiển thị ngay lập tức không phải chờ vòng xoay tải lại, sau đó tự cập nhật ngầm dữ liệu mới từ Mirasonic.
+## Nâng cấp trong v1.2.0
+- **Trang chủ thoáng và dễ nhìn hơn**: Tăng khoảng cách giữa các kệ (`32dp` trên màn hình xe / `28dp` trên điện thoại), phóng lớn tiêu đề từng mục (`23sp ExtraBold`) kèm thanh nhấn màu xanh bên trái giúp tách biệt rõ từng phần.
+- **Gợi ý nghe nhanh dạng 2 cột**: Tận dụng tối đa không gian màn hình ngang trên xe lẫn di động, hiển thị dạng thẻ gọn gàng kèm nút `+` thêm hàng chờ.
+- **Tự động kiểm tra & cập nhật qua GitHub ngay trong Cài đặt (`AppUpdater.kt`)**: Kết nối trực tiếp `khoa81-prog/KhoaFy` Releases, kiểm tra bản mới, tải APK kèm thanh tiến trình và mở trình cài đặt cập nhật đè ngay trong app.
+- **Chữ chạy ngang (Marquee) kiểu YouTube Music**: Tự động chạy chữ mượt mà khi tên bài hát, tên ca sĩ, nguồn Album hay thanh MiniPlayer quá dài trên di động.

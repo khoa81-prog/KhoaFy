@@ -4,6 +4,7 @@ package com.khoa.khoafy.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -1186,13 +1187,158 @@ fun SettingsScreen(
                 }
             }
 
+            // 4.5 Check for Updates via GitHub Releases
+            item {
+                val ctx = LocalContext.current
+                val currentVer = remember { AppUpdater.getCurrentVersionName(ctx) }
+                var checkingUpdate by remember { mutableStateOf(false) }
+                var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
+                var updateError by remember { mutableStateOf<String?>(null) }
+                var isDownloadingApk by remember { mutableStateOf(false) }
+                var downloadPct by remember { mutableStateOf(0) }
+
+                Text(str.sectionUpdate, color = SpotifyTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Spacer(Modifier.height(8.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(SpotifySurface)
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "KhoaFy v$currentVer",
+                                color = SpotifyTextPrimary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp
+                            )
+                            Text(
+                                "GitHub • khoa81-prog/KhoaFy",
+                                color = SpotifyTextSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                checkingUpdate = true
+                                updateError = null
+                                scope.launch {
+                                    val res = AppUpdater.checkLatestRelease(ctx)
+                                    checkingUpdate = false
+                                    if (res.isSuccess) {
+                                        updateInfo = res.getOrNull()
+                                    } else {
+                                        updateError = res.exceptionOrNull()?.message ?: "Unknown error"
+                                    }
+                                }
+                            },
+                            enabled = !checkingUpdate && !isDownloadingApk,
+                            shape = RoundedCornerShape(20.dp)
+                        ) {
+                            Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(str.checkUpdateBtn, color = SpotifyGreen, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
+                    if (checkingUpdate) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), color = SpotifyGreen, strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(str.checkingUpdate, color = SpotifyTextSecondary, fontSize = 12.sp)
+                        }
+                    }
+
+                    if (updateError != null) {
+                        Text("${str.updateErrorPrefix} $updateError", color = Color(0xFFFF6B6B), fontSize = 12.sp)
+                    }
+
+                    val info = updateInfo
+                    if (info != null) {
+                        if (info.hasUpdate && info.apkDownloadUrl != null) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(SpotifyGreen.copy(alpha = 0.14f))
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    str.newVersionFound(info.latestVersion),
+                                    color = SpotifyGreen,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp
+                                )
+                                if (info.releaseNotes.isNotBlank()) {
+                                    Text(
+                                        info.releaseNotes,
+                                        color = SpotifyTextSecondary,
+                                        fontSize = 12.sp,
+                                        maxLines = 4,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (isDownloadingApk) {
+                                    Text(str.downloadingApkProgress(downloadPct), color = SpotifyTextPrimary, fontSize = 12.sp)
+                                    LinearProgressIndicator(
+                                        progress = { downloadPct / 100f },
+                                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+                                        color = SpotifyGreen,
+                                        trackColor = SpotifySurfaceLight
+                                    )
+                                } else {
+                                    Button(
+                                        onClick = {
+                                            isDownloadingApk = true
+                                            downloadPct = 0
+                                            updateError = null
+                                            scope.launch {
+                                                val dlRes = AppUpdater.downloadAndInstallApk(
+                                                    context = ctx,
+                                                    apkUrl = info.apkDownloadUrl,
+                                                    onProgress = { pct -> downloadPct = pct }
+                                                )
+                                                isDownloadingApk = false
+                                                if (dlRes.isFailure) {
+                                                    updateError = dlRes.exceptionOrNull()?.message
+                                                }
+                                            }
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen),
+                                        shape = RoundedCornerShape(20.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Download, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(str.downloadAndInstallBtn, color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    }
+                                }
+                            }
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(str.upToDateMsg(info.currentVersion), color = SpotifyGreen, fontSize = 13.sp)
+                            }
+                        }
+                    }
+                }
+            }
+
             // 5. About
             item {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.1.1", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.2.0", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -2170,10 +2316,12 @@ private fun HomeTab(
         homeSectionOrder.filter { it !in hiddenHomeSections }
     }
 
+    val homeCfg = LocalConfiguration.current
+    val isWideHome = homeCfg.screenWidthDp >= 600
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isWideHome) 32.dp else 28.dp)
     ) {
         // Header + Greeting + Cast / Refresh / Settings
         item {
@@ -2311,7 +2459,7 @@ private fun HomeTab(
                     if ((selectedFilter == HomeFilter.ALL || selectedFilter == HomeFilter.RECENT) && recentlyPlayedLocal.isNotEmpty()) {
                         item(key = "sec_recently_played") {
                             SectionHeader(str.recentlyPlayed)
-                            Spacer(Modifier.height(10.dp))
+                            Spacer(Modifier.height(14.dp))
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 items(recentlyPlayedLocal.take(15), key = { it.id }) { song ->
                                     SongSquareCard(
@@ -2332,7 +2480,7 @@ private fun HomeTab(
                     if ((selectedFilter == HomeFilter.ALL || selectedFilter == HomeFilter.RECENT) && recentAlbums.isNotEmpty()) {
                         item(key = "sec_recent_albums") {
                             SectionHeader(str.recentAlbums)
-                            Spacer(Modifier.height(10.dp))
+                            Spacer(Modifier.height(14.dp))
                             AlbumCarousel(client, recentAlbums, onOpenAlbum)
                         }
                     }
@@ -2342,7 +2490,7 @@ private fun HomeTab(
                     if ((selectedFilter == HomeFilter.ALL || selectedFilter == HomeFilter.MOST_PLAYED) && mostPlayedAlbums.isNotEmpty()) {
                         item(key = "sec_most_played") {
                             SectionHeader(str.mostPlayed)
-                            Spacer(Modifier.height(10.dp))
+                            Spacer(Modifier.height(14.dp))
                             AlbumCarousel(client, mostPlayedAlbums, onOpenAlbum)
                         }
                     }
@@ -2383,7 +2531,7 @@ private fun HomeTab(
                                     )
                                 }
                             }
-                            Spacer(Modifier.height(10.dp))
+                            Spacer(Modifier.height(14.dp))
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 itemsIndexed(selfHostedLosslessSongs) { idx, song ->
                                     SongSquareCard(
@@ -2403,7 +2551,7 @@ private fun HomeTab(
                     if ((selectedFilter == HomeFilter.ALL || selectedFilter == HomeFilter.ARTISTS || selectedFilter == HomeFilter.FAVORITES) && displayArtists.isNotEmpty()) {
                         item(key = "sec_artists") {
                             SectionHeader(if (starredData.artists.isNotEmpty()) str.favoriteArtists else str.featuredArtists)
-                            Spacer(Modifier.height(10.dp))
+                            Spacer(Modifier.height(14.dp))
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                                 items(displayArtists) { artist ->
                                     Column(
@@ -2466,7 +2614,7 @@ private fun HomeTab(
                     if (selectedFilter == HomeFilter.ALL && playlists.isNotEmpty()) {
                         item(key = "sec_playlists") {
                             SectionHeader(str.yourPlaylists)
-                            Spacer(Modifier.height(10.dp))
+                            Spacer(Modifier.height(14.dp))
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 items(playlists) { pl ->
                                     Column(
@@ -2502,7 +2650,7 @@ private fun HomeTab(
                     if (selectedFilter == HomeFilter.ALL && newestAlbums.isNotEmpty()) {
                         item(key = "sec_newest_albums") {
                             SectionHeader(str.newlyAddedAlbums)
-                            Spacer(Modifier.height(10.dp))
+                            Spacer(Modifier.height(14.dp))
                             AlbumCarousel(client, newestAlbums, onOpenAlbum)
                         }
                     }
@@ -2510,17 +2658,77 @@ private fun HomeTab(
 
                 HomeSectionIds.QUICK_PICKS -> {
                     if (selectedFilter == HomeFilter.ALL && randomSongs.isNotEmpty()) {
-                        item(key = "sec_quick_picks_header") {
-                            SectionHeader(str.quickPicks)
-                        }
-                        items(randomSongs, key = { "qp_${it.id}" }) { song ->
-                            SongRowItem(
-                                song = song,
-                                coverUrl = client.getCoverArtUrl(song.coverArtId, 200),
-                                isPlayingThis = song.id == currentSongId,
-                                onClick = { onPlayWithRadio(song) },
-                                onPlayNext = { onPlayNext(song) }
-                            )
+                        item(key = "sec_quick_picks_grid") {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                SectionHeader(str.quickPicks)
+                                Spacer(Modifier.height(4.dp))
+                                randomSongs.chunked(2).forEach { pair ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        pair.forEach { song ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(SpotifySurface)
+                                                    .clickable { onPlayWithRadio(song) }
+                                                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                CoverArtBox(
+                                                    url = client.getCoverArtUrl(song.coverArtId, 200),
+                                                    contentDescription = song.title,
+                                                    modifier = Modifier
+                                                        .size(if (isWideHome) 52.dp else 44.dp)
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                )
+                                                Spacer(Modifier.width(10.dp))
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        song.title,
+                                                        color = if (song.id == currentSongId) SpotifyGreen else SpotifyTextPrimary,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontSize = if (isWideHome) 15.sp else 13.sp,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        song.artist,
+                                                        color = SpotifyTextSecondary,
+                                                        fontSize = if (isWideHome) 13.sp else 11.sp,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                if (isWideHome && song.durationSec > 0) {
+                                                    Text(
+                                                        formatTime(song.durationSec * 1000L),
+                                                        color = SpotifyTextSecondary,
+                                                        fontSize = 12.sp,
+                                                        modifier = Modifier.padding(horizontal = 6.dp)
+                                                    )
+                                                }
+                                                IconButton(
+                                                    onClick = { onPlayNext(song) },
+                                                    modifier = Modifier.size(32.dp)
+                                                ) {
+                                                    Icon(
+                                                        Icons.Rounded.PlaylistAdd,
+                                                        contentDescription = "Add to Queue",
+                                                        tint = SpotifyTextSecondary,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        if (pair.size == 1) {
+                                            Spacer(Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -2588,11 +2796,28 @@ private fun SongSquareCard(
 
 @Composable
 private fun SectionHeader(title: String) {
-    Text(
-        title,
-        style = MaterialTheme.typography.titleLarge,
-        color = SpotifyTextPrimary
-    )
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .width(4.dp)
+                .height(22.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(SpotifyGreen)
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            title,
+            color = SpotifyTextPrimary,
+            fontSize = 23.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = (-0.3).sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
 }
 
 @Composable
@@ -3241,7 +3466,7 @@ private fun MiniPlayerBar(
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1500, velocity = 34.dp)
                 )
                 Text(
                     if (state.castDeviceName != null) "Loa: ${state.castDeviceName}" else song.artist,
@@ -3848,8 +4073,10 @@ private fun NowPlayingScreen(
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.6.sp,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 8.dp)
+                        .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1500, velocity = 34.dp)
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (!isLandscape) {
@@ -3990,8 +4217,9 @@ private fun NowPlayingScreen(
                                         fontSize = 19.sp,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.clickable { showRelatedSheet = true }
+                                        modifier = Modifier
+                                            .clickable { showRelatedSheet = true }
+                                            .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1200, velocity = 38.dp)
                                     )
                                     Text(
                                         song.artist,
@@ -4211,8 +4439,9 @@ private fun NowPlayingScreen(
                                         fontSize = 22.sp,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
+                                        modifier = Modifier
+                                            .weight(1f, fill = false)
+                                            .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1200, velocity = 38.dp)
                                     )
                                     Spacer(Modifier.width(4.dp))
                                     Icon(
@@ -4229,11 +4458,11 @@ private fun NowPlayingScreen(
                                     color = SpotifyTextSecondary,
                                     fontSize = 15.sp,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))
                                         .clickable { onOpenArtist(song) }
                                         .padding(vertical = 2.dp)
+                                        .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1600, velocity = 34.dp)
                                 )
                             }
                             IconButton(onClick = { player.toggleStar(client, song) }) {
@@ -4311,7 +4540,7 @@ private fun NowPlayingScreen(
                                 color = SpotifyTextSecondary,
                                 fontSize = 12.sp,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1500, velocity = 34.dp)
                             )
                         }
                     }

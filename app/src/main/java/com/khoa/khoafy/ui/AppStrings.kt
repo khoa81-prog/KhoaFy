@@ -127,7 +127,15 @@ data class AppStrings(
     val homeLayoutSubtitle: String,
     val homeLayoutDialogDesc: String,
     val resetDefaultBtn: String,
-    val homeSecQuickGrid: String
+    val homeSecQuickGrid: String,
+    val sectionUpdate: String,
+    val checkUpdateBtn: String,
+    val checkingUpdate: String,
+    val upToDateMsg: (String) -> String,
+    val newVersionFound: (String) -> String,
+    val downloadAndInstallBtn: String,
+    val downloadingApkProgress: (Int) -> String,
+    val updateErrorPrefix: String
 )
 
 val VietnameseStrings = AppStrings(
@@ -255,7 +263,15 @@ val VietnameseStrings = AppStrings(
     homeLayoutSubtitle = "Bật/tắt và sắp xếp lại thứ tự các mục ngoài Trang chủ",
     homeLayoutDialogDesc = "Bật hoặc tắt các mục muốn hiển thị và dùng mũi tên để đổi thứ tự trên Trang chủ.",
     resetDefaultBtn = "Mặc định",
-    homeSecQuickGrid = "Lối tắt đầu trang (Yêu thích & Playlist)"
+    homeSecQuickGrid = "Lối tắt đầu trang (Yêu thích & Playlist)",
+    sectionUpdate = "CẬP NHẬT ỨNG DỤNG (GITHUB)",
+    checkUpdateBtn = "Kiểm tra cập nhật",
+    checkingUpdate = "Đang kiểm tra bản mới trên GitHub...",
+    upToDateMsg = { v -> "Bạn đang dùng phiên bản mới nhất (v$v)" },
+    newVersionFound = { v -> "Có bản cập nhật mới: KhoaFy v$v!" },
+    downloadAndInstallBtn = "Tải & Cập nhật ngay",
+    downloadingApkProgress = { pct -> "Đang tải bản cập nhật... $pct%" },
+    updateErrorPrefix = "Lỗi kiểm tra cập nhật:"
 )
 
 val EnglishStrings = AppStrings(
@@ -383,7 +399,15 @@ val EnglishStrings = AppStrings(
     homeLayoutSubtitle = "Show/hide and reorder sections on the Home screen",
     homeLayoutDialogDesc = "Toggle sections on or off and use the arrows to change their order on Home.",
     resetDefaultBtn = "Reset",
-    homeSecQuickGrid = "Quick Access Grid (Liked & Playlists)"
+    homeSecQuickGrid = "Quick Access Grid (Liked & Playlists)",
+    sectionUpdate = "APP UPDATES (GITHUB)",
+    checkUpdateBtn = "Check for Updates",
+    checkingUpdate = "Checking GitHub for new releases...",
+    upToDateMsg = { v -> "You are on the latest version (v$v)" },
+    newVersionFound = { v -> "New version available: KhoaFy v$v!" },
+    downloadAndInstallBtn = "Download & Update",
+    downloadingApkProgress = { pct -> "Downloading update... $pct%" },
+    updateErrorPrefix = "Update check failed:"
 )
 
 val LocalStrings = staticCompositionLocalOf { VietnameseStrings }
