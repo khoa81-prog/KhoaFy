@@ -1629,7 +1629,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.3.0", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.3.1", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -2874,84 +2874,126 @@ private fun HomeTab(
                 HomeSectionIds.DAILY_MIX -> {
                     if ((selectedFilter == HomeFilter.ALL || selectedFilter == HomeFilter.DAILY_MIX) && dailyMixes.isNotEmpty()) {
                         item(key = "sec_daily_mix") {
+                            val heroCardWidth = if (isWideHome) {
+                                280.dp
+                            } else {
+                                (homeCfg.screenWidthDp.dp - 52.dp).coerceIn(260.dp, 350.dp)
+                            }
+                            val heroCardHeight = if (isWideHome) 250.dp else 310.dp
+
                             Column {
                                 SectionHeader(str.dailyMixHeader)
-                                Text(
-                                    str.dailyMixSubtitle,
-                                    color = SpotifyTextSecondary,
-                                    fontSize = 12.sp,
-                                    modifier = Modifier.padding(start = 14.dp, top = 2.dp)
-                                )
                                 Spacer(Modifier.height(14.dp))
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                                     items(dailyMixes, key = { it.id }) { mix ->
-                                        Column(
+                                        Box(
                                             modifier = Modifier
-                                                .width(146.dp)
+                                                .width(heroCardWidth)
+                                                .height(heroCardHeight)
+                                                .clip(RoundedCornerShape(16.dp))
                                                 .clickable { onOpenDailyMix(mix) }
                                         ) {
+                                            CoverArtBox(
+                                                url = client.getCoverArtUrl(mix.coverArtId, 600),
+                                                contentDescription = mix.title,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                            // Top & bottom dark gradient scrim for crisp text legibility
                                             Box(
                                                 modifier = Modifier
-                                                    .size(146.dp)
-                                                    .clip(RoundedCornerShape(10.dp))
-                                            ) {
-                                                CoverArtBox(
-                                                    url = client.getCoverArtUrl(mix.coverArtId, 400),
-                                                    contentDescription = mix.title,
-                                                    modifier = Modifier.fillMaxSize()
-                                                )
-                                                Box(
-                                                    modifier = Modifier
-                                                        .fillMaxSize()
-                                                        .background(
-                                                            Brush.verticalGradient(
-                                                                listOf(
-                                                                    Color.Transparent,
-                                                                    Color.Black.copy(alpha = 0.72f)
-                                                                )
+                                                    .fillMaxSize()
+                                                    .background(
+                                                        Brush.verticalGradient(
+                                                            colorStops = arrayOf(
+                                                                0.0f to Color.Black.copy(alpha = 0.72f),
+                                                                0.34f to Color.Black.copy(alpha = 0.16f),
+                                                                0.66f to Color.Black.copy(alpha = 0.14f),
+                                                                1.0f to Color.Black.copy(alpha = 0.84f)
                                                             )
                                                         )
-                                                )
-                                                Box(
-                                                    modifier = Modifier
-                                                        .align(Alignment.TopStart)
-                                                        .padding(8.dp)
-                                                        .clip(RoundedCornerShape(5.dp))
-                                                        .background(mix.badgeColor)
-                                                        .padding(horizontal = 7.dp, vertical = 2.dp)
-                                                ) {
+                                                    )
+                                            )
+                                            // Top overlay: Title + track count + Play button
+                                            Row(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopStart)
+                                                    .fillMaxWidth()
+                                                    .padding(16.dp),
+                                                verticalAlignment = Alignment.Top
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(6.dp))
+                                                            .background(mix.badgeColor)
+                                                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                                                    ) {
+                                                        Text(
+                                                            "MIX ${mix.number}",
+                                                            color = Color.Black,
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            fontSize = 11.sp
+                                                        )
+                                                    }
+                                                    Spacer(Modifier.height(6.dp))
                                                     Text(
-                                                        "MIX ${mix.number}",
-                                                        color = Color.Black,
+                                                        mix.title,
+                                                        color = Color.White,
                                                         fontWeight = FontWeight.ExtraBold,
-                                                        fontSize = 10.sp
+                                                        fontSize = 21.sp,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        str.songsCount(mix.songs.size),
+                                                        color = Color.White.copy(alpha = 0.82f),
+                                                        fontSize = 13.sp,
+                                                        fontWeight = FontWeight.Medium
                                                     )
                                                 }
                                                 Box(
                                                     modifier = Modifier
-                                                        .align(Alignment.BottomStart)
+                                                        .size(44.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color.Black.copy(alpha = 0.55f))
+                                                        .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                                                        .clickable {
+                                                            if (mix.songs.isNotEmpty()) {
+                                                                onPlaySong(mix.songs, 0)
+                                                            }
+                                                        },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        Icons.Rounded.PlayArrow,
+                                                        contentDescription = str.playAll,
+                                                        tint = Color.White,
+                                                        modifier = Modifier.size(28.dp)
+                                                    )
+                                                }
+                                            }
+                                            // Bottom overlay: Artists subtitle + colored accent bar
+                                            Column(
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomStart)
+                                                    .fillMaxWidth()
+                                            ) {
+                                                Text(
+                                                    mix.subtitle,
+                                                    color = Color.White.copy(alpha = 0.92f),
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                                                )
+                                                Box(
+                                                    modifier = Modifier
                                                         .fillMaxWidth()
                                                         .height(4.dp)
                                                         .background(mix.badgeColor)
                                                 )
-                                                Text(
-                                                    mix.title,
-                                                    color = Color.White,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    fontSize = 16.sp,
-                                                    modifier = Modifier
-                                                        .align(Alignment.BottomStart)
-                                                        .padding(start = 10.dp, bottom = 10.dp)
-                                                )
                                             }
-                                            Spacer(Modifier.height(7.dp))
-                                            Text(
-                                                mix.subtitle,
-                                                color = SpotifyTextSecondary,
-                                                fontSize = 12.sp,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
                                         }
                                     }
                                 }
@@ -3142,73 +3184,97 @@ private fun HomeTab(
 
                 HomeSectionIds.QUICK_PICKS -> {
                     if (selectedFilter == HomeFilter.ALL && randomSongs.isNotEmpty()) {
-                        item(key = "sec_quick_picks_grid") {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                SectionHeader(str.quickPicks)
-                                Spacer(Modifier.height(4.dp))
-                                randomSongs.take(12).chunked(2).forEach { pair ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        item(key = "sec_quick_picks_pager") {
+                            val quickPool = remember(randomSongs) { randomSongs.take(20) }
+                            val columns = remember(quickPool) { quickPool.chunked(4) }
+                            val colWidth = if (isWideHome) {
+                                360.dp
+                            } else {
+                                (homeCfg.screenWidthDp.dp - 56.dp).coerceAtLeast(270.dp)
+                            }
+
+                            Column {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    SectionHeader(str.quickPicks)
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(18.dp))
+                                            .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(18.dp))
+                                            .clickable { onPlaySong(quickPool, 0) }
+                                            .padding(horizontal = 12.dp, vertical = 5.dp)
                                     ) {
-                                        pair.forEach { song ->
-                                            Row(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .background(SpotifySurface)
-                                                    .clickable { onPlayWithRadio(song) }
-                                                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                CoverArtBox(
-                                                    url = client.getCoverArtUrl(song.coverArtId, 200),
-                                                    contentDescription = song.title,
+                                        Text(
+                                            str.playAll,
+                                            color = SpotifyTextPrimary,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(14.dp))
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                    itemsIndexed(columns, key = { colIdx, _ -> "qp_col_$colIdx" }) { _, colSongs ->
+                                        Column(
+                                            modifier = Modifier.width(colWidth),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            colSongs.forEach { song ->
+                                                Row(
                                                     modifier = Modifier
-                                                        .size(if (isWideHome) 52.dp else 44.dp)
-                                                        .clip(RoundedCornerShape(6.dp))
-                                                )
-                                                Spacer(Modifier.width(10.dp))
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        song.title,
-                                                        color = if (song.id == currentSongId) SpotifyGreen else SpotifyTextPrimary,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        fontSize = if (isWideHome) 15.sp else 13.sp,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                    Text(
-                                                        song.artist,
-                                                        color = SpotifyTextSecondary,
-                                                        fontSize = if (isWideHome) 13.sp else 11.sp,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                                if (isWideHome && song.durationSec > 0) {
-                                                    Text(
-                                                        formatTime(song.durationSec * 1000L),
-                                                        color = SpotifyTextSecondary,
-                                                        fontSize = 12.sp,
-                                                        modifier = Modifier.padding(horizontal = 6.dp)
-                                                    )
-                                                }
-                                                IconButton(
-                                                    onClick = { onPlayNext(song) },
-                                                    modifier = Modifier.size(32.dp)
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .clickable { onPlayWithRadio(song) }
+                                                        .padding(vertical = 4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
                                                 ) {
-                                                    Icon(
-                                                        Icons.Rounded.PlaylistAdd,
-                                                        contentDescription = "Add to Queue",
-                                                        tint = SpotifyTextSecondary,
-                                                        modifier = Modifier.size(20.dp)
+                                                    CoverArtBox(
+                                                        url = client.getCoverArtUrl(song.coverArtId, 200),
+                                                        contentDescription = song.title,
+                                                        modifier = Modifier
+                                                            .size(54.dp)
+                                                            .clip(RoundedCornerShape(6.dp))
                                                     )
+                                                    Spacer(Modifier.width(12.dp))
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            song.title,
+                                                            color = if (song.id == currentSongId) SpotifyGreen else SpotifyTextPrimary,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            fontSize = 15.sp,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Spacer(Modifier.height(2.dp))
+                                                        val subLine = if (song.durationSec > 0) {
+                                                            "${song.artist} • ${formatTime(song.durationSec * 1000L)}"
+                                                        } else {
+                                                            song.artist
+                                                        }
+                                                        Text(
+                                                            subLine,
+                                                            color = SpotifyTextSecondary,
+                                                            fontSize = 13.sp,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                    IconButton(
+                                                        onClick = { onPlayNext(song) },
+                                                        modifier = Modifier.size(36.dp)
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Rounded.PlaylistAdd,
+                                                            contentDescription = "Add to Queue",
+                                                            tint = SpotifyTextSecondary,
+                                                            modifier = Modifier.size(22.dp)
+                                                        )
+                                                    }
                                                 }
                                             }
-                                        }
-                                        if (pair.size == 1) {
-                                            Spacer(Modifier.weight(1f))
                                         }
                                     }
                                 }

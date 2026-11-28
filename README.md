@@ -1,8 +1,6 @@
-# KhoaFy v1.3.0 (Daily Mix + Equalizer + Volume Normalization + Custom Themes + Hidden YTM Playlist Fix)
+# KhoaFy v1.3.1 (YTM Hero Daily Mix + 4-Row x 5-Column Swipeable Quick Picks)
 
-## Nâng cấp trong v1.3.0
-- **Xử lý dứt điểm lỗi Playlist `[YTM]` tự hiện lại sau khi xóa**: Khi xóa playlist trong Thư viện, KhoaFy vừa gửi lệnh xóa lên Mirasonic vừa lưu vào danh sách ẩn cục bộ (`hiddenPlaylistIds`) để các playlist đồng bộ từ YouTube Music không tự mọc lại (kèm nút khôi phục trong Cài đặt nếu muốn hiện lại).
-- **Đồng bộ âm lượng bài hát (Volume Normalization)**: Cân bằng mức âm lượng đồng đều giữa nhạc YouTube Music và nhạc Lossless HDD bằng bộ xử lý `DynamicsProcessing` (MBC + Limiter) / `LoudnessEnhancer` gắn trực tiếp vào phiên âm thanh ExoPlayer.
-- **Bộ cân bằng âm thanh Equalizer 5 dải tần trong Cài đặt**: Hỗ trợ 8 chế độ dựng sẵn (*Flat, Bolero/Vocal, Bass Boost, Car/Alpine, Acoustic, Pop, Rock, Jazz*) và 5 thanh trượt tùy chỉnh trực tiếp (`-12 dB` đến `+12 dB`).
-- **Chọn màu chủ đạo (Theme) trong Cài đặt**: 7 bảng màu (*Xanh lá, Xanh dương, Xanh ngọc, Cam vàng, Đỏ ruby, Tím hoàng gia, Hồng cánh sen*) đổi màu toàn bộ giao diện ngay lập tức.
-- **Tab & Mục Daily Mix mỗi ngày**: Tự động tạo 4 danh sách **Daily Mix 1–4** theo gu nghe nhạc hằng ngày từ lịch sử phát, bài yêu thích và kho Lossless, tự làm mới mỗi ngày.
+## Nâng cấp trong v1.3.1
+- **Daily Mix cỡ lớn nổi bật kiểu YouTube Music**: Thẻ vuông/cao toàn khung với ảnh bìa sắc nét, lớp chuyển màu tối giúp chữ nổi rõ, nút Play nhanh trên góc phải và dòng giới thiệu nghệ sĩ phía dưới.
+- **Gợi ý nghe nhanh dạng 4 hàng × 5 cột vuốt ngang (20 bài)**: Hiển thị trọn vẹn tên bài hát + ca sĩ + thời lượng không bị thu nhỏ, vuốt ngang mượt qua 5 cột (lộ sẵn mép cột kế tiếp như YouTube Music) kèm nút **PHÁT TẤT CẢ**.
+- Tích hợp đầy đủ toàn bộ tính năng v1.3.0 (Equalizer 5 dải tần, Đồng bộ âm lượng, 7 màu Theme, ẩn vĩnh viễn playlist YTM) và đã vá sạch lỗi biên dịch.
