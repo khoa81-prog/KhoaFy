@@ -217,6 +217,38 @@ class PlayerStateHolder(
         _state.value = _state.value.copy(recentlyPlayedLocal = emptyList())
     }
 
+    /**
+     * Fully resets user-specific playback state, queue, local history, starred IDs,
+     * and hidden playlists when signing out / switching Mirasonic accounts.
+     */
+    fun resetForAccountSwitch() {
+        preloadJob?.cancel()
+        radioJob?.cancel()
+        AudioCacheManager.cancelActivePreload()
+        controller?.stop()
+        controller?.clearMediaItems()
+        queueSongs.clear()
+        activeClient = null
+        prefs.clearRecentlyPlayed()
+        prefs.clearSearchHistory()
+        prefs.clearHomeCache()
+        val cleanedSettings = _state.value.settings.copy(hiddenPlaylistIds = emptySet())
+        prefs.saveSettings(cleanedSettings)
+        _state.value = _state.value.copy(
+            currentSong = null,
+            currentBitmap = null,
+            isPlaying = false,
+            isBuffering = false,
+            positionMs = 0L,
+            durationMs = 0L,
+            queue = emptyList(),
+            currentIndex = -1,
+            starredSongIds = emptySet(),
+            recentlyPlayedLocal = emptyList(),
+            settings = cleanedSettings
+        )
+    }
+
     fun setSleepTimerMinutes(minutes: Int) {
         sleepAfterCurrentTrack = false
         if (minutes <= 0) {

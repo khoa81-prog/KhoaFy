@@ -1629,7 +1629,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.3.3", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.3.4", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -1895,6 +1895,7 @@ fun KhoaFyApp(
                 prefs = prefs,
                 openNowPlayingSignal = openNowPlayingSignal,
                 onLogout = {
+                    player.resetForAccountSwitch()
                     prefs.clearConfig()
                     config = null
                 }
@@ -2050,7 +2051,8 @@ private fun MainShell(
     var showQueue by remember { mutableStateOf(false) }
 
     // Home & Library Data
-    val initialHomeCache = remember(client.config.url, client.config.username) { prefs.loadHomeCache() }
+    val cacheOwnerKey = "${client.config.url.trim().trimEnd('/')}|${client.config.username.trim().lowercase()}"
+    val initialHomeCache = remember(cacheOwnerKey) { prefs.loadHomeCache(cacheOwnerKey) }
     var randomSongs by remember { mutableStateOf(initialHomeCache?.randomSongs ?: emptyList()) }
     var selfHostedLosslessSongs by remember { mutableStateOf(initialHomeCache?.selfHostedLosslessSongs ?: emptyList()) }
     var newestAlbums by remember { mutableStateOf(initialHomeCache?.newestAlbums ?: emptyList()) }
@@ -2091,13 +2093,15 @@ private fun MainShell(
             val st = dStarred.await()
             val fArtists = dArtists.await()
 
+            // Keep non-empty library fallback only for shared library pools;
+            // Always reflect exact per-user lists (playlists, starred, recent/frequent albums) from server!
             val resolvedRandom = if (fRandom.isNotEmpty()) fRandom else randomSongs
             val resolvedLossless = if (fLossless.isNotEmpty()) fLossless else selfHostedLosslessSongs
             val resolvedNewest = if (fNewest.isNotEmpty()) fNewest else newestAlbums
-            val resolvedRecent = if (fRecent.isNotEmpty()) fRecent else recentAlbums
-            val resolvedFrequent = if (fFrequent.isNotEmpty()) fFrequent else mostPlayedAlbums
-            val resolvedPlaylists = if (fPlaylists.isNotEmpty()) fPlaylists else playlists
-            val resolvedStarred = if (st.songs.isNotEmpty() || st.albums.isNotEmpty() || st.artists.isNotEmpty()) st else starredData
+            val resolvedRecent = fRecent
+            val resolvedFrequent = fFrequent
+            val resolvedPlaylists = fPlaylists
+            val resolvedStarred = st
             val resolvedArtists = if (fArtists.isNotEmpty()) fArtists else allArtists
 
             randomSongs = resolvedRandom
@@ -2113,6 +2117,7 @@ private fun MainShell(
 
             withContext(Dispatchers.IO) {
                 prefs.saveHomeCache(
+                    cacheOwnerKey,
                     HomeCacheSnapshot(
                         randomSongs = resolvedRandom,
                         selfHostedLosslessSongs = resolvedLossless,

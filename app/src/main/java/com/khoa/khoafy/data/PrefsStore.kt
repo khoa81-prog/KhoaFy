@@ -191,9 +191,10 @@ class PrefsStore(context: Context) {
     private val homeCacheFile: File
         get() = File(appContext.cacheDir, "khoafy_home_cache.json")
 
-    fun saveHomeCache(snapshot: HomeCacheSnapshot) {
+    fun saveHomeCache(ownerKey: String, snapshot: HomeCacheSnapshot) {
         runCatching {
             val root = JSONObject().apply {
+                put("owner", ownerKey)
                 put("randomSongs", encodeSongs(snapshot.randomSongs))
                 put("selfHostedLosslessSongs", encodeSongs(snapshot.selfHostedLosslessSongs))
                 put("newestAlbums", encodeAlbums(snapshot.newestAlbums))
@@ -209,12 +210,13 @@ class PrefsStore(context: Context) {
         }
     }
 
-    fun loadHomeCache(): HomeCacheSnapshot? {
+    fun loadHomeCache(expectedOwnerKey: String): HomeCacheSnapshot? {
         return runCatching {
             if (!homeCacheFile.exists()) return null
             val raw = homeCacheFile.readText()
             if (raw.isBlank()) return null
             val root = JSONObject(raw)
+            if (root.optString("owner", "") != expectedOwnerKey) return null
             HomeCacheSnapshot(
                 randomSongs = decodeSongs(root.optJSONArray("randomSongs")),
                 selfHostedLosslessSongs = decodeSongs(root.optJSONArray("selfHostedLosslessSongs")),

@@ -1,7 +1,6 @@
-# KhoaFy v1.3.3 (Your mixes: 4 Daily Mix + 4 Artist Radio Hero Cards)
+# KhoaFy v1.3.4 (Fix Multi-Account Isolation on Logout/Switch)
 
-## Nâng cấp trong v1.3.3
-- **Đổi tên tab & mục thành "Your mixes"**.
-- **Giữ nguyên kiểu thẻ Hero cỡ lớn sang trọng** từ bản `v1.3.2`, mở rộng thành **8 thẻ vuốt ngang trong cùng 1 hàng** (không tốn thêm chiều dọc):
-  - **4 thẻ Daily Mix (`MIX 1` – `MIX 4`)**: Tạo riêng theo gu nghe mỗi ngày.
-  - **4 thẻ Artist Radio (`RADIO`)**: Tự động chọn 4 nghệ sĩ nghe nhiều nhất từ lịch sử phát & bài yêu thích; bấm vào mở danh sách trộn tối đa 50 bài của nghệ sĩ đó và bài tương tự, hoặc bấm nút Play góc trên phải để phát Smart Radio ngay.
+## Sửa lỗi trong v1.3.4
+- **Tách bạch hoàn toàn dữ liệu khi Đăng xuất / Đổi tài khoản (`resetForAccountSwitch`)**: Khi bấm *Đăng xuất*, KhoaFy tự động dọn sạch lịch sử nghe cục bộ (*Đã phát gần đây*), lịch sử tìm kiếm, hàng chờ đang phát, danh sách bài yêu thích, danh sách playlist đã ẩn và cache Trang chủ của tài khoản cũ.
+- **Khóa file cache Trang chủ theo từng tài khoản (`url|username`)**: Ngăn tuyệt đối việc tài khoản member mới đăng nhập nạp nhầm file `khoafy_home_cache.json` của tài khoản admin trước đó.
+- **Hiển thị đúng dữ liệu riêng của từng tài khoản**: Luôn cập nhật chính xác danh sách Playlist, Bài hát yêu thích, Album nghe gần đây và Phát nhiều nhất trả về từ Mirasonic cho tài khoản đang đăng nhập (kể cả khi tài khoản member mới chưa có playlist hay bài yêu thích nào).
