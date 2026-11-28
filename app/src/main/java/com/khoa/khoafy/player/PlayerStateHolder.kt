@@ -18,6 +18,7 @@ import com.google.android.gms.cast.framework.CastContext
 import com.google.android.gms.cast.framework.CastSession
 import com.google.android.gms.cast.framework.SessionManagerListener
 import com.google.android.gms.common.images.WebImage
+import com.khoa.khoafy.data.AppSettings
 import com.khoa.khoafy.data.PrefsStore
 import com.khoa.khoafy.data.Song
 import com.khoa.khoafy.data.SubsonicClient
@@ -45,6 +46,8 @@ data class PlaybackUiState(
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val starredSongIds: Set<String> = emptySet(),
     val recentlyPlayedLocal: List<Song> = emptyList(),
+    val settings: AppSettings = AppSettings(),
+    val sleepTimerRemainingSec: Int = 0, // 0 = off, -1 = end of current track
     val castDeviceName: String? = null,
     val activeDlnaDevice: DlnaDevice? = null,
     val dlnaDevices: List<DlnaDevice> = emptyList(),
@@ -59,7 +62,7 @@ class PlayerStateHolder(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var controller: MediaController? = null
     private var activeClient: SubsonicClient? = null
-    private var queueSongs: List<Song> = emptyList()
+    private var queueSongs: MutableList<Song> = mutableListOf()
 
     private val dlnaManager = DlnaManager(context)
     private var dlnaWasPlaying = false
@@ -69,8 +72,14 @@ class PlayerStateHolder(
     private var castSession: CastSession? = null
     private var castAutoAdvanceLock = false
 
+    private var sleepEndTimestampMs: Long = 0L
+    private var sleepAfterCurrentTrack: Boolean = false
+
     private val _state = MutableStateFlow(
-        PlaybackUiState(recentlyPlayedLocal = prefs.loadRecentlyPlayed())
+        PlaybackUiState(
+            recentlyPlayedLocal = prefs.loadRecentlyPlayed(),
+            settings = prefs.loadSettings()
+        )
     )
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
 
@@ -97,6 +106,23 @@ class PlayerStateHolder(
         scope.launch {
             connectController()
         }
+        // Sleep timer watcher
+        scope.launch {
+            while (true) {
+                if (sleepEndTimestampMs > 0L) {
+                    val remMs = sleepEndTimestampMs - System.currentTimeMillis()
+                    if (remMs <= 0L) {
+                        sleepEndTimestampMs = 0L
+                        _state.value = _state.value.copy(sleepTimerRemainingSec = 0)
+                        pauseAll()
+                    } else {
+                        _state.value = _state.value.copy(sleepTimerRemainingSec = (remMs / 1000L).toInt().coerceAtLeast(1))
+                    }
+                }
+                delay(1000)
+            }
+        }
+        // Playback progress poller
         scope.launch {
             while (true) {
                 val dlnaDev = _state.value.activeDlnaDevice
@@ -122,7 +148,11 @@ class PlayerStateHolder(
                     } else if (transport == "STOPPED" && dlnaWasPlaying && !dlnaAutoAdvanceLock) {
                         dlnaWasPlaying = false
                         dlnaAutoAdvanceLock = true
-                        next(autoAdvance = true)
+                        if (sleepAfterCurrentTrack) {
+                            cancelSleepTimer()
+                        } else {
+                            next(autoAdvance = true)
+                        }
                     }
                     delay(1000)
                 } else if (remote != null) {
@@ -141,7 +171,11 @@ class PlayerStateHolder(
                         !castAutoAdvanceLock
                     ) {
                         castAutoAdvanceLock = true
-                        next(autoAdvance = true)
+                        if (sleepAfterCurrentTrack) {
+                            cancelSleepTimer()
+                        } else {
+                            next(autoAdvance = true)
+                        }
                     } else if (playing) {
                         castAutoAdvanceLock = false
                     }
@@ -161,6 +195,48 @@ class PlayerStateHolder(
                 }
             }
         }
+    }
+
+    fun updateSettings(newSettings: AppSettings) {
+        prefs.saveSettings(newSettings)
+        _state.value = _state.value.copy(settings = newSettings)
+    }
+
+    fun clearLocalHistory() {
+        prefs.clearRecentlyPlayed()
+        _state.value = _state.value.copy(recentlyPlayedLocal = emptyList())
+    }
+
+    fun setSleepTimerMinutes(minutes: Int) {
+        sleepAfterCurrentTrack = false
+        if (minutes <= 0) {
+            sleepEndTimestampMs = 0L
+            _state.value = _state.value.copy(sleepTimerRemainingSec = 0)
+        } else {
+            sleepEndTimestampMs = System.currentTimeMillis() + minutes * 60_000L
+            _state.value = _state.value.copy(sleepTimerRemainingSec = minutes * 60)
+        }
+    }
+
+    fun setSleepAfterCurrentTrack() {
+        sleepEndTimestampMs = 0L
+        sleepAfterCurrentTrack = true
+        _state.value = _state.value.copy(sleepTimerRemainingSec = -1)
+    }
+
+    fun cancelSleepTimer() {
+        sleepEndTimestampMs = 0L
+        sleepAfterCurrentTrack = false
+        _state.value = _state.value.copy(sleepTimerRemainingSec = 0)
+    }
+
+    private fun pauseAll() {
+        val dlnaDev = _state.value.activeDlnaDevice
+        if (dlnaDev != null) {
+            scope.launch { dlnaManager.pause(dlnaDev) }
+        }
+        castSession?.remoteMediaClient?.pause()
+        controller?.pause()
     }
 
     fun updateStarredIds(ids: Set<String>) {
@@ -193,11 +269,27 @@ class PlayerStateHolder(
         controller?.repeatMode = nextMode
     }
 
+    fun playNextInQueue(client: SubsonicClient, song: Song) {
+        if (queueSongs.isEmpty() || _state.value.currentSong == null) {
+            playQueue(client, listOf(song), 0)
+            return
+        }
+        val insertIdx = (_state.value.currentIndex + 1).coerceIn(0, queueSongs.size)
+        queueSongs.add(insertIdx, song)
+        _state.value = _state.value.copy(queue = queueSongs.toList())
+        if (_state.value.activeDlnaDevice == null && castSession == null) {
+            scope.launch {
+                val artBytes = client.fetchCoverArtBytes(song.coverArtId)
+                controller?.addMediaItem(insertIdx, buildMediaItem(client, song, artBytes))
+            }
+        }
+    }
+
     fun jumpToQueueIndex(index: Int) {
         val client = activeClient ?: return
         if (index !in queueSongs.indices) return
         if (_state.value.activeDlnaDevice != null || castSession != null) {
-            playQueue(client, queueSongs, index)
+            playQueue(client, queueSongs.toList(), index)
         } else {
             controller?.seekToDefaultPosition(index)
             controller?.play()
@@ -269,7 +361,7 @@ class PlayerStateHolder(
             val idx = _state.value.currentIndex
             val client = activeClient
             if (client != null && idx in queueSongs.indices) {
-                playQueueLocal(client, queueSongs, idx, lastPos)
+                playQueueLocal(client, queueSongs.toList(), idx, lastPos)
             }
         }
     }
@@ -286,13 +378,20 @@ class PlayerStateHolder(
     private suspend fun loadSongOnDlna(device: DlnaDevice, client: SubsonicClient, song: Song) {
         dlnaWasPlaying = false
         dlnaAutoAdvanceLock = false
+        val mime = song.contentType.takeIf { it.isNotBlank() } ?: when (song.normalizedFormat) {
+            "FLAC" -> "audio/flac"
+            "MP3" -> "audio/mpeg"
+            "WAV" -> "audio/wav"
+            else -> "audio/mp4"
+        }
         dlnaManager.playUri(
             device = device,
-            streamUrl = client.getStreamUrl(song.id),
+            streamUrl = client.getStreamUrl(song.id, _state.value.settings.maxBitRateKbps),
             title = song.title,
             artist = song.artist,
             album = song.album.ifBlank { song.artist },
-            coverUrl = client.getCoverArtUrl(song.coverArtId, 600)
+            coverUrl = client.getCoverArtUrl(song.coverArtId, 600),
+            mimeType = mime
         )
     }
 
@@ -348,7 +447,7 @@ class PlayerStateHolder(
             val idx = _state.value.currentIndex
             val client = activeClient
             if (client != null && idx in queueSongs.indices) {
-                playQueueLocal(client, queueSongs, idx, startPosMs = lastPos)
+                playQueueLocal(client, queueSongs.toList(), idx, startPosMs = lastPos)
             }
         }
     }
@@ -363,9 +462,10 @@ class PlayerStateHolder(
                 addImage(WebImage(Uri.parse(url)))
             }
         }
-        val mediaInfo = MediaInfo.Builder(client.getStreamUrl(song.id))
+        val mime = song.contentType.takeIf { it.isNotBlank() } ?: "audio/mp4"
+        val mediaInfo = MediaInfo.Builder(client.getStreamUrl(song.id, _state.value.settings.maxBitRateKbps))
             .setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)
-            .setContentType("audio/mp4")
+            .setContentType(mime)
             .setMetadata(metadata)
             .build()
 
@@ -396,6 +496,11 @@ class PlayerStateHolder(
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 if (castSession != null || _state.value.activeDlnaDevice != null) return
+                if (sleepAfterCurrentTrack && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                    c.pause()
+                    cancelSleepTimer()
+                    return
+                }
                 val idx = c.currentMediaItemIndex
                 val song = queueSongs.getOrNull(idx)
                 if (song != null) {
@@ -413,7 +518,7 @@ class PlayerStateHolder(
 
     fun playQueue(client: SubsonicClient, songs: List<Song>, startIndex: Int) {
         activeClient = client
-        queueSongs = songs
+        queueSongs = songs.toMutableList()
         val targetSong = songs.getOrNull(startIndex) ?: return
         recordPlayed(client, targetSong)
 
@@ -552,7 +657,7 @@ class PlayerStateHolder(
 
         return MediaItem.Builder()
             .setMediaId(song.id)
-            .setUri(client.getStreamUrl(song.id))
+            .setUri(client.getStreamUrl(song.id, _state.value.settings.maxBitRateKbps))
             .setMediaMetadata(metaBuilder.build())
             .build()
     }
@@ -610,7 +715,7 @@ class PlayerStateHolder(
                 _state.value.repeatMode == Player.REPEAT_MODE_ALL -> 0
                 else -> return
             }
-            playQueue(client, queueSongs, nextIdx)
+            playQueue(client, queueSongs.toList(), nextIdx)
             return
         }
         val c = controller ?: return
@@ -625,7 +730,7 @@ class PlayerStateHolder(
             if (curPos > 3000L) {
                 seekTo(0L)
             } else if (prevIdx in queueSongs.indices) {
-                playQueue(client, queueSongs, prevIdx)
+                playQueue(client, queueSongs.toList(), prevIdx)
             } else {
                 seekTo(0L)
             }

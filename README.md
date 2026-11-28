@@ -1,8 +1,7 @@
-# KhoaFy v0.4 (Spotify UI + Zero-Flicker + Full Sections)
+# KhoaFy v0.5.0
 
-## Nâng cấp mới trong v0.4
-- **Font Be Vietnam Pro (phong cách Spotify Circular)**: Sắc nét, tròn trịa, hiển thị dấu tiếng Việt cực đẹp trên cả điện thoại lẫn màn hình ô tô.
-- **Sửa dứt điểm lỗi nhấp nháy ảnh bìa khi đang phát**: Cố định `salt`/`token` trong mỗi phiên kết nối để URL ảnh bìa không đổi mỗi lần thanh tiến trình cập nhật.
-- **Trang chủ đầy đủ như Spotify**: Lời chào theo giờ, thanh bộ lọc (`Tất cả`, `Gần đây`, `Nghe nhiều`, `Yêu thích`, `Nghệ sĩ`), lưới 2 cột truy cập nhanh, **Đã phát gần đây**, **Phát nhiều nhất**, **Nghệ sĩ yêu thích** (avatar tròn), **Bài hát yêu thích**, Playlist & Album mới.
-- **Trình phát đầy đủ tính năng**: Nút **Thả tim** đồng bộ Mirasonic, **Trộn bài (Shuffle)**, **Lặp lại (Repeat)**, xem và nhảy bài trong **Hàng chờ (Queue)**, và tự động **Scrobble** cập nhật lịch sử nghe.
-- Giữ nguyên lõi **UPnP / DLNA (Edifier MS50A)**, **Google Cast** và nạp sẵn Bitmap vào `MediaSession` cho **DUDU Launcher**.
+## Nâng cấp mới trong v0.5.0
+- **Màn hình Cài đặt đầy đủ**: Xem thông tin server Mirasonic, kiểm tra độ trễ (Ping), chọn chất lượng phát nhạc (Lossless gốc hoặc giới hạn 320/256/192/128 kbps), bật Giữ sáng màn hình cho màn hình ô tô, Hẹn giờ tắt nhạc, xóa cache ảnh & lịch sử.
+- **Hiển thị chất lượng nhạc trên Now Playing**: Badge hiển thị chuẩn định dạng, độ sâu bit, tần số lấy mẫu và bitrate (ví dụ `FLAC • 16-bit / 44.1 kHz • 924 kbps` màu vàng Lossless, hoặc `OPUS / M4A • 256 kbps`).
+- **Kệ "Nhạc Tự Host" (LOSSLESS HDD)**: Nằm ngay dưới Album nghe gần đây và Phát nhiều nhất, lọc ngẫu nhiên các bài Lossless từ ổ cứng HDD kèm nút xào nhanh và chip lọc `Tự host`.
+- **Tiện ích bổ sung**: Lời bài hát (Lyrics đồng bộ + lời tĩnh), Hẹn giờ tắt nhạc (15/30/45/60 phút hoặc hết bài hiện tại), Lịch sử tìm kiếm bấm 1 chạm, nút Phát tiếp theo (`Play Next`), và thanh tua mảnh chuẩn Spotify.

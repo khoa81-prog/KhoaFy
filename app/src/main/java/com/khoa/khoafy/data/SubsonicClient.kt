@@ -19,13 +19,17 @@ class SubsonicClient(val config: ServerConfig) {
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
 
-    // FIXED: Stable salt/token per session so cover art URLs stay identical across Compose recompositions (ZERO flickering!)
+    // Stable salt/token per session so cover art URLs stay identical (ZERO flickering!)
     private val sessionSalt = UUID.randomUUID().toString().replace("-", "").take(10)
     private val sessionToken = md5(config.password + sessionSalt)
 
-    // Cache cover art bytes in RAM for instant MediaSession Bitmap embedding (DUDU Launcher fix)
+    // RAM cache for synchronous MediaSession Bitmap embedding (DUDU Launcher fix)
     private val artCache = object : LruCache<String, ByteArray>(25 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ByteArray): Int = value.size
+    }
+
+    fun clearArtCache() {
+        artCache.evictAll()
     }
 
     private fun md5(input: String): String {
@@ -47,8 +51,12 @@ class SubsonicClient(val config: ServerConfig) {
         return builder.build().toString()
     }
 
-    fun getStreamUrl(songId: String): String {
-        return buildUrl("stream.view", mapOf("id" to songId))
+    fun getStreamUrl(songId: String, maxBitRateKbps: Int = 0): String {
+        val params = mutableMapOf("id" to songId)
+        if (maxBitRateKbps > 0) {
+            params["maxBitRate"] = maxBitRateKbps.toString()
+        }
+        return buildUrl("stream.view", params)
     }
 
     fun getCoverArtUrl(coverArtId: String?, size: Int = 600): String? {
@@ -101,6 +109,19 @@ class SubsonicClient(val config: ServerConfig) {
         val sub = getJson("getRandomSongs.view", mapOf("size" to size.toString()))
         val arr = sub.optJSONObject("randomSongs")?.optJSONArray("song")
         parseSongs(arr)
+    }.getOrDefault(emptyList())
+
+    // Fetch random self-hosted Lossless songs from HDD
+    suspend fun getRandomSelfHostedLosslessSongs(size: Int = 25): List<Song> = runCatching {
+        val pool = getRandomSongs(150)
+        val lossless = pool.filter { it.isLossless && !it.isOnlineSource }
+        if (lossless.size >= 8) {
+            lossless.shuffled().take(size)
+        } else {
+            val localAny = pool.filter { !it.isOnlineSource }
+            val merged = (lossless + localAny).distinctBy { it.id }
+            if (merged.isNotEmpty()) merged.shuffled().take(size) else pool.shuffled().take(size)
+        }
     }.getOrDefault(emptyList())
 
     suspend fun getAlbumList(type: String, size: Int = 15): List<AlbumItem> = runCatching {
@@ -174,6 +195,62 @@ class SubsonicClient(val config: ServerConfig) {
         }
     }.getOrDefault(emptyList())
 
+    suspend fun getLyrics(song: Song): List<LyricLine> {
+        // 1. Try OpenSubsonic structured lyrics first (synced + unsynced)
+        val openLyrics = runCatching {
+            val sub = getJson("getLyricsBySongId.view", mapOf("id" to song.id))
+            val list = sub.optJSONObject("lyricsList")?.optJSONArray("structuredLyrics")
+            if (list != null && list.length() > 0) {
+                val first = list.optJSONObject(0)
+                val synced = first?.optBoolean("synced", false) == true
+                val linesArr = first?.optJSONArray("line")
+                if (linesArr != null && linesArr.length() > 0) {
+                    return@runCatching buildList {
+                        for (i in 0 until linesArr.length()) {
+                            val l = linesArr.optJSONObject(i) ?: continue
+                            val txt = l.optString("value", "").trim()
+                            if (txt.isBlank()) continue
+                            val start = if (synced && l.has("start")) l.optLong("start") else null
+                            add(LyricLine(start, txt))
+                        }
+                    }
+                }
+            }
+            emptyList()
+        }.getOrDefault(emptyList())
+
+        if (openLyrics.isNotEmpty()) return openLyrics
+
+        // 2. Fallback to classic Subsonic getLyrics.view
+        return runCatching {
+            val sub = getJson(
+                "getLyrics.view",
+                mapOf("artist" to song.artist, "title" to song.title)
+            )
+            val raw = sub.optJSONObject("lyrics")?.optString("value", "") ?: ""
+            parsePlainOrLrcLyrics(raw)
+        }.getOrDefault(emptyList())
+    }
+
+    private fun parsePlainOrLrcLyrics(raw: String): List<LyricLine> {
+        if (raw.isBlank()) return emptyList()
+        val lrcRegex = Regex("^\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?](.*)$")
+        return raw.lines().mapNotNull { line ->
+            val trimmed = line.trim()
+            if (trimmed.isEmpty()) return@mapNotNull null
+            val m = lrcRegex.find(trimmed)
+            if (m != null) {
+                val min = m.groupValues[1].toLongOrNull() ?: 0L
+                val sec = m.groupValues[2].toLongOrNull() ?: 0L
+                val msPart = m.groupValues[3].padEnd(3, '0').take(3).toLongOrNull() ?: 0L
+                val text = m.groupValues[4].trim()
+                if (text.isBlank()) null else LyricLine((min * 60 + sec) * 1000L + msPart, text)
+            } else {
+                LyricLine(null, trimmed)
+            }
+        }
+    }
+
     suspend fun starSong(songId: String): Boolean = runCatching {
         getJson("star.view", mapOf("id" to songId))
         true
@@ -218,7 +295,13 @@ class SubsonicClient(val config: ServerConfig) {
                         artist = o.optString("artist", "Nghệ sĩ không rõ"),
                         album = o.optString("album", ""),
                         coverArtId = o.optString("coverArt").takeIf { it.isNotBlank() } ?: id,
-                        durationSec = o.optInt("duration", 0)
+                        durationSec = o.optInt("duration", 0),
+                        suffix = o.optString("suffix", ""),
+                        bitRate = o.optInt("bitRate", 0),
+                        samplingRate = o.optInt("samplingRate", 0),
+                        bitDepth = o.optInt("bitDepth", 0),
+                        contentType = o.optString("contentType", ""),
+                        path = o.optString("path", "")
                     )
                 )
             }

@@ -27,6 +27,20 @@ class PrefsStore(context: Context) {
         prefs.edit().remove("url").remove("username").remove("password").apply()
     }
 
+    fun saveSettings(settings: AppSettings) {
+        prefs.edit()
+            .putInt("max_bitrate_kbps", settings.maxBitRateKbps)
+            .putBoolean("keep_screen_on", settings.keepScreenOn)
+            .apply()
+    }
+
+    fun loadSettings(): AppSettings {
+        return AppSettings(
+            maxBitRateKbps = prefs.getInt("max_bitrate_kbps", 0),
+            keepScreenOn = prefs.getBoolean("keep_screen_on", false)
+        )
+    }
+
     fun addRecentlyPlayed(song: Song) {
         val current = loadRecentlyPlayed().toMutableList()
         current.removeAll { it.id == song.id }
@@ -42,6 +56,12 @@ class PrefsStore(context: Context) {
                     put("album", s.album)
                     put("coverArtId", s.coverArtId ?: "")
                     put("durationSec", s.durationSec)
+                    put("suffix", s.suffix)
+                    put("bitRate", s.bitRate)
+                    put("samplingRate", s.samplingRate)
+                    put("bitDepth", s.bitDepth)
+                    put("contentType", s.contentType)
+                    put("path", s.path)
                 }
             )
         }
@@ -64,11 +84,49 @@ class PrefsStore(context: Context) {
                             artist = o.optString("artist", ""),
                             album = o.optString("album", ""),
                             coverArtId = o.optString("coverArtId").takeIf { it.isNotBlank() } ?: id,
-                            durationSec = o.optInt("durationSec", 0)
+                            durationSec = o.optInt("durationSec", 0),
+                            suffix = o.optString("suffix", ""),
+                            bitRate = o.optInt("bitRate", 0),
+                            samplingRate = o.optInt("samplingRate", 0),
+                            bitDepth = o.optInt("bitDepth", 0),
+                            contentType = o.optString("contentType", ""),
+                            path = o.optString("path", "")
                         )
                     )
                 }
             }
         }.getOrDefault(emptyList())
+    }
+
+    fun clearRecentlyPlayed() {
+        prefs.edit().remove("recently_played_songs").apply()
+    }
+
+    fun addSearchHistory(query: String) {
+        val clean = query.trim()
+        if (clean.isEmpty()) return
+        val current = loadSearchHistory().toMutableList()
+        current.removeAll { it.equals(clean, ignoreCase = true) }
+        current.add(0, clean)
+        val arr = JSONArray()
+        current.take(10).forEach { arr.put(it) }
+        prefs.edit().putString("search_history", arr.toString()).apply()
+    }
+
+    fun loadSearchHistory(): List<String> {
+        val raw = prefs.getString("search_history", null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val s = arr.optString(i)
+                    if (s.isNotBlank()) add(s)
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun clearSearchHistory() {
+        prefs.edit().remove("search_history").apply()
     }
 }

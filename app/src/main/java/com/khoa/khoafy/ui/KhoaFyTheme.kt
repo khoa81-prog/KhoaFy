@@ -16,6 +16,7 @@ val SpotifyBg = Color(0xFF121212)
 val SpotifySurface = Color(0xFF181818)
 val SpotifySurfaceLight = Color(0xFF282828)
 val SpotifyGreen = Color(0xFF1DB954)
+val LosslessGold = Color(0xFFF5C542)
 val SpotifyTextPrimary = Color(0xFFFFFFFF)
 val SpotifyTextSecondary = Color(0xFFB3B3B3)
 

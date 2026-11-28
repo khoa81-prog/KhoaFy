@@ -224,7 +224,8 @@ class DlnaManager(private val context: Context) {
         title: String,
         artist: String,
         album: String,
-        coverUrl: String?
+        coverUrl: String?,
+        mimeType: String = "audio/mp4"
     ): Boolean {
         val artTag = if (!coverUrl.isNullOrBlank()) {
             "<upnp:albumArtURI>${xmlEscape(coverUrl)}</upnp:albumArtURI>"
@@ -237,7 +238,7 @@ class DlnaManager(private val context: Context) {
 <upnp:album>${xmlEscape(album)}</upnp:album>
 $artTag
 <upnp:class>object.item.audioItem.musicTrack</upnp:class>
-<res protocolInfo="http-get:*:audio/mp4:*">${xmlEscape(streamUrl)}</res>
+<res protocolInfo="http-get:*:$mimeType:*">${xmlEscape(streamUrl)}</res>
 </item>
 </DIDL-Lite>"""
 
