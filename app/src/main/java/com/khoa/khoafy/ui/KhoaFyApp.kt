@@ -5,6 +5,8 @@ package com.khoa.khoafy.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -26,6 +28,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -988,7 +995,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.0.0", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.0.1", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -1003,17 +1010,72 @@ fun QueueListContent(
     onJump: (Int) -> Unit,
     onMove: (Int, Int) -> Unit,
     onDeleteAndRefill: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    accentColor: Color = SpotifySurfaceLight
 ) {
     val str = LocalStrings.current
+    val listState = rememberLazyListState()
+    val haptic = LocalHapticFeedback.current
+
+    var draggingIndex by remember { mutableStateOf<Int?>(null) }
+    var dragOffsetY by remember { mutableStateOf(0f) }
+
+    val latestQueue by rememberUpdatedState(state.queue)
+    val latestOnMove by rememberUpdatedState(onMove)
+
+    val baseRowBg = remember(accentColor) { lerp(Color(0xFF141414), accentColor, 0.28f) }
+    val activeRowBg = remember(accentColor) { lerp(Color(0xFF1B1B1B), accentColor, 0.50f) }
+    val dragRowBg = remember(accentColor) { lerp(Color(0xFF242424), accentColor, 0.65f) }
+
     LazyColumn(
-        modifier = modifier,
+        state = listState,
+        modifier = modifier.pointerInput(Unit) {
+            detectDragGesturesAfterLongPress(
+                onDragStart = { offset ->
+                    val hit = listState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
+                        offset.y.toInt() in item.offset..(item.offset + item.size)
+                    }
+                    if (hit != null && hit.index in latestQueue.indices) {
+                        draggingIndex = hit.index
+                        dragOffsetY = 0f
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    }
+                },
+                onDrag = { change, dragAmount ->
+                    val curIdx = draggingIndex ?: return@detectDragGesturesAfterLongPress
+                    change.consume()
+                    dragOffsetY += dragAmount.y
+
+                    val itemInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == curIdx }
+                    val stepPx = (itemInfo?.size ?: 140).toFloat().coerceAtLeast(80f)
+
+                    if (dragOffsetY > stepPx * 0.65f && curIdx < latestQueue.lastIndex) {
+                        latestOnMove(curIdx, curIdx + 1)
+                        draggingIndex = curIdx + 1
+                        dragOffsetY -= stepPx
+                    } else if (dragOffsetY < -stepPx * 0.65f && curIdx > 0) {
+                        latestOnMove(curIdx, curIdx - 1)
+                        draggingIndex = curIdx - 1
+                        dragOffsetY += stepPx
+                    }
+                },
+                onDragEnd = {
+                    draggingIndex = null
+                    dragOffsetY = 0f
+                },
+                onDragCancel = {
+                    draggingIndex = null
+                    dragOffsetY = 0f
+                }
+            )
+        },
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         itemsIndexed(state.queue, key = { idx, s -> "${s.id}_$idx" }) { idx, song ->
+            val isDragging = draggingIndex == idx
             val dismissState = rememberSwipeToDismissBoxState(
                 confirmValueChange = { value ->
-                    if (value == SwipeToDismissBoxValue.EndToStart || value == SwipeToDismissBoxValue.StartToEnd) {
+                    if (draggingIndex == null && (value == SwipeToDismissBoxValue.EndToStart || value == SwipeToDismissBoxValue.StartToEnd)) {
                         onDeleteAndRefill(idx)
                         true
                     } else {
@@ -1022,27 +1084,51 @@ fun QueueListContent(
                 }
             )
 
+            val rowBg = when {
+                isDragging -> dragRowBg
+                idx == state.currentIndex -> activeRowBg
+                else -> baseRowBg
+            }
+
             SwipeToDismissBox(
                 state = dismissState,
+                enableDismissFromStartToEnd = draggingIndex == null,
+                enableDismissFromEndToStart = draggingIndex == null,
+                modifier = Modifier
+                    .zIndex(if (isDragging) 1f else 0f)
+                    .graphicsLayer {
+                        translationY = if (isDragging) dragOffsetY else 0f
+                        scaleX = if (isDragging) 1.03f else 1f
+                        scaleY = if (isDragging) 1.03f else 1f
+                    },
                 backgroundContent = {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFFD32F2F))
-                            .padding(horizontal = 18.dp),
-                        contentAlignment = Alignment.CenterEnd
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Rounded.Delete,
-                                contentDescription = str.deleteLabel,
-                                tint = Color.White,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(str.deleteLabel, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    val direction = dismissState.dismissDirection
+                    if (direction != SwipeToDismissBoxValue.Settled) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFFB71C1C))
+                                .padding(horizontal = 18.dp),
+                            contentAlignment = if (direction == SwipeToDismissBoxValue.StartToEnd) {
+                                Alignment.CenterStart
+                            } else {
+                                Alignment.CenterEnd
+                            }
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Rounded.Delete,
+                                    contentDescription = str.deleteLabel,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(str.deleteLabel, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            }
                         }
+                    } else {
+                        Spacer(Modifier.fillMaxSize())
                     }
                 },
                 content = {
@@ -1050,12 +1136,18 @@ fun QueueListContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(
-                                if (idx == state.currentIndex) SpotifyGreen.copy(alpha = 0.18f)
-                                else Color.Black.copy(alpha = 0.28f)
+                            .background(rowBg)
+                            .then(
+                                if (isDragging) {
+                                    Modifier.border(1.5.dp, SpotifyGreen, RoundedCornerShape(10.dp))
+                                } else if (idx == state.currentIndex) {
+                                    Modifier.border(1.dp, SpotifyGreen.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                } else {
+                                    Modifier
+                                }
                             )
-                            .clickable { onJump(idx) }
-                            .padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                            .clickable(enabled = draggingIndex == null) { onJump(idx) }
+                            .padding(start = 8.dp, end = 10.dp, top = 7.dp, bottom = 7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         CoverArtBox(
@@ -1081,32 +1173,12 @@ fun QueueListContent(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        if (idx > 0) {
-                            IconButton(
-                                onClick = { onMove(idx, idx - 1) },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.ArrowUpward,
-                                    contentDescription = "Up",
-                                    tint = SpotifyTextPrimary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                        if (idx < state.queue.lastIndex) {
-                            IconButton(
-                                onClick = { onMove(idx, idx + 1) },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.ArrowDownward,
-                                    contentDescription = "Down",
-                                    tint = SpotifyTextSecondary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
+                        Icon(
+                            Icons.Rounded.DragHandle,
+                            contentDescription = null,
+                            tint = if (isDragging) SpotifyGreen else Color.White.copy(alpha = 0.35f),
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
             )
@@ -1633,6 +1705,7 @@ private fun MainShell(
                     client = client,
                     state = playbackState,
                     onClick = { showNowPlaying = true },
+                    onPrevious = { player.previous() },
                     onPlayPause = { player.togglePlayPause() },
                     onNext = { player.next() }
                 )
@@ -2724,6 +2797,7 @@ private fun MiniPlayerBar(
     client: SubsonicClient,
     state: PlaybackUiState,
     onClick: () -> Unit,
+    onPrevious: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit
 ) {
@@ -2764,6 +2838,14 @@ private fun MiniPlayerBar(
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
+                )
+            }
+            IconButton(onClick = onPrevious) {
+                Icon(
+                    Icons.Rounded.SkipPrevious,
+                    contentDescription = "Bài trước",
+                    tint = SpotifyTextPrimary,
+                    modifier = Modifier.size(28.dp)
                 )
             }
             IconButton(onClick = onPlayPause) {
@@ -3159,7 +3241,8 @@ private fun NowPlayingScreen(
                                 onJump = { idx -> player.jumpToQueueIndex(idx) },
                                 onMove = { from, to -> player.moveQueueItem(from, to) },
                                 onDeleteAndRefill = { idx -> player.removeQueueAtAndRefill(idx) },
-                                modifier = Modifier.weight(1f).fillMaxWidth()
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                accentColor = accentColor
                             )
                         } else {
                             LyricsPanel(
