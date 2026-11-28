@@ -45,7 +45,7 @@ class SubsonicClient(val config: ServerConfig) {
         return digest.joinToString("") { "%02x".format(it) }
     }
 
-    private fun buildUrl(endpoint: String, extraParams: Map<String, String> = emptyMap()): String {
+    private fun buildUrlMulti(endpoint: String, extraParams: List<Pair<String, String>> = emptyList()): String {
         val base = config.url.trimEnd('/')
         val builder = "$base/rest/$endpoint".toHttpUrlOrNull()?.newBuilder()
             ?: throw IllegalArgumentException("URL không hợp lệ: $base")
@@ -57,6 +57,10 @@ class SubsonicClient(val config: ServerConfig) {
         builder.addQueryParameter("f", "json")
         extraParams.forEach { (k, v) -> builder.addQueryParameter(k, v) }
         return builder.build().toString()
+    }
+
+    private fun buildUrl(endpoint: String, extraParams: Map<String, String> = emptyMap()): String {
+        return buildUrlMulti(endpoint, extraParams.entries.map { it.key to it.value })
     }
 
     fun getStreamUrl(songId: String, maxBitRateKbps: Int = 0): String {
@@ -91,9 +95,9 @@ class SubsonicClient(val config: ServerConfig) {
         }
     }
 
-    private suspend fun getJson(endpoint: String, params: Map<String, String> = emptyMap()): JSONObject =
+    private suspend fun getJsonMulti(endpoint: String, params: List<Pair<String, String>> = emptyList()): JSONObject =
         withContext(Dispatchers.IO) {
-            val url = buildUrl(endpoint, params)
+            val url = buildUrlMulti(endpoint, params)
             val req = Request.Builder().url(url).build()
             http.newCall(req).execute().use { resp ->
                 val body = resp.body?.string() ?: throw Exception("Phản hồi rỗng từ máy chủ")
@@ -108,6 +112,9 @@ class SubsonicClient(val config: ServerConfig) {
                 sub
             }
         }
+
+    private suspend fun getJson(endpoint: String, params: Map<String, String> = emptyMap()): JSONObject =
+        getJsonMulti(endpoint, params.entries.map { it.key to it.value })
 
     suspend fun ping(): Result<Unit> = runCatching {
         getJson("ping.view")
@@ -378,12 +385,12 @@ class SubsonicClient(val config: ServerConfig) {
         return collected.values.toList().take(count)
     }
 
-    suspend fun searchOnline(query: String): List<Song> = runCatching {
+    suspend fun searchOnline(query: String, songCount: Int = 35): List<Song> = runCatching {
         val sub = getJson(
             "search3.view",
             mapOf(
                 "query" to query,
-                "songCount" to "35",
+                "songCount" to songCount.toString(),
                 "albumCount" to "0",
                 "artistCount" to "0"
             )
@@ -391,6 +398,32 @@ class SubsonicClient(val config: ServerConfig) {
         val arr = sub.optJSONObject("searchResult3")?.optJSONArray("song")
         parseSongs(arr)
     }.getOrDefault(emptyList())
+
+    suspend fun createPlaylistWithSongs(name: String, songIds: List<String>): Result<String> = runCatching {
+        val cleanName = name.trim().ifBlank { "KhoaFy Imported Playlist" }
+        val uniqueIds = songIds.distinct()
+        val firstBatch = uniqueIds.take(20)
+        val createParams = mutableListOf("name" to cleanName)
+        firstBatch.forEach { id -> createParams.add("songId" to id) }
+
+        val sub = getJsonMulti("createPlaylist.view", createParams)
+        var playlistId = sub.optJSONObject("playlist")?.optString("id").orEmpty()
+
+        // Fallback lookup by name if server didn't return playlist.id in createPlaylist response
+        if (playlistId.isBlank()) {
+            playlistId = getPlaylists().lastOrNull { it.name == cleanName }?.id.orEmpty()
+        }
+
+        val remaining = uniqueIds.drop(20)
+        if (remaining.isNotEmpty() && playlistId.isNotBlank()) {
+            for (chunk in remaining.chunked(20)) {
+                val updateParams = mutableListOf("playlistId" to playlistId)
+                chunk.forEach { id -> updateParams.add("songIdToAdd" to id) }
+                getJsonMulti("updatePlaylist.view", updateParams)
+            }
+        }
+        playlistId.ifBlank { cleanName }
+    }
 
     private fun parseSongs(arr: JSONArray?): List<Song> {
         if (arr == null) return emptyList()

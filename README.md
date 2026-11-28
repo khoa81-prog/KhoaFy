@@ -1,6 +1,7 @@
-# KhoaFy v0.8.0 (Notification Tap Fix + Smart Radio Autoplay)
+# KhoaFy v0.9.0 (Spotify & YouTube Music Playlist Importer)
 
-## Nâng cấp trong v0.8.0
-- **Sửa lỗi bấm vào thanh thông báo không mở app**: Gắn `setSessionActivity(PendingIntent)` cho `MediaSession`, bấm vào thẻ thông báo sẽ mở thẳng vào màn hình Đang phát của KhoaFy.
-- **Tự động phát nhạc tương tự (Smart Radio / Autoplay)**: Khi tìm kiếm và phát một bài bất kỳ (ví dụ *Always Somewhere - Scorpions*), KhoaFy phát ngay lập tức rồi tự động gọi API `getSimilarSongs2` (kèm dự phòng theo nghệ sĩ) để nối thêm 25 bài tương tự vào hàng chờ và tự tải ngầm sẵn bài tiếp theo.
-- **Tùy chọn bật/tắt Autoplay Radio** ngay trong màn hình Cài đặt (mặc định bật sẵn).
+## Nâng cấp trong v0.9.0
+- **Nhập Playlist từ Spotify & YouTube Music ngay trong Cài đặt**:
+  - Hỗ trợ link Spotify (`open.spotify.com/playlist/...`, `spotify.link/...`) và link YouTube / YouTube Music (`music.youtube.com/playlist?list=...`, `youtube.com/playlist?list=...`) mà không cần cấu hình API key.
+  - Tự động đọc danh sách bài hát, đối chiếu từng bài trên máy chủ Mirasonic (cả HDD lẫn YouTube Music), hiển thị thanh tiến trình trực tiếp và tự tạo Playlist mới (hỗ trợ chia lô 20 bài/lần cho playlist dài).
+  - Tự động làm mới danh sách Playlist ngoài Trang chủ & Thư viện ngay sau khi nhập xong.

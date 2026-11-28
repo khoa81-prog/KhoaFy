@@ -452,18 +452,198 @@ fun SleepTimerDialog(
 }
 
 @Composable
+fun ImportPlaylistDialog(
+    client: SubsonicClient,
+    onImported: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var playlistUrl by remember { mutableStateOf("") }
+    var customName by remember { mutableStateOf("") }
+    var isImporting by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf<ImportProgress?>(null) }
+    var result by remember { mutableStateOf<ImportResult?>(null) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    AlertDialog(
+        onDismissRequest = { if (!isImporting) onDismiss() },
+        containerColor = SpotifySurface,
+        titleContentColor = SpotifyTextPrimary,
+        textContentColor = SpotifyTextPrimary,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.PlaylistAdd, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(26.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Nhập Playlist", style = MaterialTheme.typography.titleLarge)
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "Dán link playlist công khai từ Spotify hoặc YouTube Music. KhoaFy sẽ tự đối chiếu bài hát trên Mirasonic và tạo playlist mới.",
+                    color = SpotifyTextSecondary,
+                    fontSize = 12.sp
+                )
+                OutlinedTextField(
+                    value = playlistUrl,
+                    onValueChange = { playlistUrl = it },
+                    label = { Text("Link Spotify / YouTube Music") },
+                    placeholder = { Text("https://open.spotify.com/playlist/...") },
+                    enabled = !isImporting,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = customName,
+                    onValueChange = { customName = it },
+                    label = { Text("Tên Playlist (để trống sẽ lấy tên gốc)") },
+                    enabled = !isImporting,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (isImporting && progress != null) {
+                    val p = progress!!
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            p.stage,
+                            color = SpotifyGreen,
+                            fontSize = 12.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (p.total > 0) {
+                            LinearProgressIndicator(
+                                progress = { (p.current.toFloat() / p.total.toFloat()).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+                                color = SpotifyGreen,
+                                trackColor = SpotifySurfaceLight
+                            )
+                            Text(
+                                "Đã khớp: ${p.matched} / ${p.total} bài",
+                                color = SpotifyTextSecondary,
+                                fontSize = 11.sp
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
+                                color = SpotifyGreen,
+                                trackColor = SpotifySurfaceLight
+                            )
+                        }
+                    }
+                }
+
+                if (errorMsg != null) {
+                    Text(errorMsg!!, color = Color(0xFFFF6B6B), fontSize = 12.sp)
+                }
+
+                if (result != null) {
+                    val r = result!!
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(SpotifyGreen.copy(alpha = 0.14f))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            "Nhập thành công từ ${r.source}!",
+                            color = SpotifyGreen,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                        Text(
+                            "Playlist "${r.playlistName}": đã khớp ${r.matchedCount}/${r.totalFound} bài hát.",
+                            color = SpotifyTextPrimary,
+                            fontSize = 12.sp
+                        )
+                        if (r.unmatchedSample.isNotEmpty()) {
+                            Text(
+                                "Chưa tìm thấy: ${r.unmatchedSample.joinToString(", ")}",
+                                color = SpotifyTextSecondary,
+                                fontSize = 11.sp,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (result != null) {
+                Button(
+                    onClick = onDismiss,
+                    colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen),
+                    shape = RoundedCornerShape(20.dp)
+                ) {
+                    Text("Hoàn tất", color = Color.Black, fontWeight = FontWeight.Bold)
+                }
+            } else {
+                Button(
+                    onClick = {
+                        errorMsg = null
+                        result = null
+                        isImporting = true
+                        scope.launch {
+                            val res = PlaylistImporter.importFromUrl(
+                                rawUrl = playlistUrl,
+                                customName = customName,
+                                client = client,
+                                onProgress = { prog -> progress = prog }
+                            )
+                            isImporting = false
+                            if (res.isSuccess) {
+                                result = res.getOrNull()
+                                onImported()
+                            } else {
+                                errorMsg = res.exceptionOrNull()?.message ?: "Nhập playlist thất bại."
+                            }
+                        }
+                    },
+                    enabled = !isImporting && playlistUrl.isNotBlank(),
+                    colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen),
+                    shape = RoundedCornerShape(20.dp)
+                ) {
+                    Text(if (isImporting) "Đang nhập..." else "Bắt đầu nhập", color = Color.Black, fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+        dismissButton = {
+            if (!isImporting && result == null) {
+                TextButton(onClick = onDismiss) {
+                    Text("Hủy", color = SpotifyTextSecondary)
+                }
+            }
+        }
+    )
+}
+
+@Composable
 fun SettingsScreen(
     client: SubsonicClient,
     state: PlaybackUiState,
     player: PlayerStateHolder,
     prefs: PrefsStore,
     onOpenSleepTimer: () -> Unit,
+    onPlaylistsUpdated: () -> Unit,
     onLogout: () -> Unit,
     onBack: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var pingStatus by remember { mutableStateOf<String?>(null) }
     var cacheClearedMsg by remember { mutableStateOf<String?>(null) }
+    var showImportPlaylist by remember { mutableStateOf(false) }
+
+    if (showImportPlaylist) {
+        ImportPlaylistDialog(
+            client = client,
+            onImported = onPlaylistsUpdated,
+            onDismiss = { showImportPlaylist = false }
+        )
+    }
 
     val bitrateOptions = listOf(
         0 to "Chất lượng gốc (Lossless / Không nén)",
@@ -540,6 +720,46 @@ fun SettingsScreen(
                             Text("Đăng xuất", color = Color(0xFFFF6B6B), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
+                }
+            }
+
+            // 1.5 Import Playlist from Spotify / YouTube Music
+            item {
+                Text("NHẬP PLAYLIST", color = SpotifyTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(SpotifySurface)
+                        .clickable { showImportPlaylist = true }
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(SpotifyGreen.copy(alpha = 0.18f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.PlaylistAdd, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(26.dp))
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Nhập từ Spotify / YouTube Music",
+                            color = SpotifyTextPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp
+                        )
+                        Text(
+                            "Dán link playlist để tự tạo danh sách trên Mirasonic",
+                            color = SpotifyTextSecondary,
+                            fontSize = 12.sp
+                        )
+                    }
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = SpotifyTextSecondary)
                 }
             }
 
@@ -727,7 +947,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v0.8.0", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v0.9.0", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text("Hàng nhà trồng • Media3 + UPnP/DLNA + Mirasonic", color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -1029,6 +1249,7 @@ private fun MainShell(
             player = player,
             prefs = prefs,
             onOpenSleepTimer = { showSleepTimer = true },
+            onPlaylistsUpdated = { loadAllData() },
             onLogout = {
                 showSettings = false
                 onLogout()
