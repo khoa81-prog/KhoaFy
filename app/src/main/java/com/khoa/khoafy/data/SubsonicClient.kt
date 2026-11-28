@@ -247,18 +247,66 @@ class SubsonicClient(val config: ServerConfig) {
         }
     }.getOrDefault(emptyList())
 
+    private fun songMatchesArtist(song: Song, targetArtist: String): Boolean {
+        val target = targetArtist.trim().lowercase()
+        if (target.isBlank()) return true
+        val artistField = song.artist.trim().lowercase()
+        if (artistField == target) return true
+        // Match collaborations / featured artists (e.g. "Phương Ý, Quang Lê", "Phương Ý ft. ...")
+        val separators = listOf(",", "&", "ft.", "feat.", "x", "|", "/")
+        if (artistField.contains(target)) {
+            val idx = artistField.indexOf(target)
+            val beforeOk = idx == 0 || !artistField[idx - 1].isLetterOrDigit()
+            val afterIdx = idx + target.length
+            val afterOk = afterIdx >= artistField.length || !artistField[afterIdx].isLetterOrDigit()
+            if (beforeOk && afterOk) return true
+        }
+        // Fallback for YouTube tracks where channel name differs but title explicitly starts with "Artist | ..."
+        val titleField = song.title.trim().lowercase()
+        if (titleField.startsWith("$target |") || titleField.startsWith("$target -")) return true
+        return false
+    }
+
     suspend fun getArtistSongs(artistId: String, artistName: String): List<Song> = runCatching {
-        val sub = getJson("getArtist.view", mapOf("id" to artistId))
-        val albums = parseAlbums(sub.optJSONObject("artist")?.optJSONArray("album"))
-        val collected = mutableListOf<Song>()
-        for (al in albums.take(6)) {
-            collected.addAll(getAlbumSongs(al.id))
+        val collected = LinkedHashMap<String, Song>()
+
+        // 1. Subsonic standard getTopSongs.view (if supported by Mirasonic)
+        if (artistName.isNotBlank()) {
+            runCatching {
+                val topSub = getJson("getTopSongs.view", mapOf("artist" to artistName, "count" to "50"))
+                val arr = topSub.optJSONObject("topSongs")?.optJSONArray("song")
+                parseSongs(arr)
+            }.getOrDefault(emptyList()).forEach { s ->
+                if (songMatchesArtist(s, artistName)) collected[s.id] = s
+            }
         }
-        if (collected.isEmpty() && artistName.isNotBlank()) {
-            searchOnline(artistName)
-        } else {
-            collected
+
+        // 2. Fetch artist albums via getArtist.view and strictly filter out other artists from compilation albums
+        if (artistId.isNotBlank()) {
+            runCatching {
+                val sub = getJson("getArtist.view", mapOf("id" to artistId))
+                val albums = parseAlbums(sub.optJSONObject("artist")?.optJSONArray("album"))
+                for (al in albums.take(10)) {
+                    val albumSongs = getAlbumSongs(al.id)
+                    albumSongs.forEach { s ->
+                        if (songMatchesArtist(s, artistName)) {
+                            collected[s.id] = s
+                        }
+                    }
+                }
+            }
         }
+
+        // 3. Fallback / supplement via searchOnline strictly filtered to this exact artist
+        if (collected.size < 15 && artistName.isNotBlank()) {
+            searchOnline(artistName, songCount = 40).forEach { s ->
+                if (songMatchesArtist(s, artistName)) {
+                    collected[s.id] = s
+                }
+            }
+        }
+
+        collected.values.toList()
     }.getOrDefault(emptyList())
 
     suspend fun getLyrics(song: Song): List<LyricLine> {

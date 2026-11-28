@@ -54,7 +54,7 @@ object AudioCacheManager {
 
     fun buildCacheDataSourceFactory(context: Context): CacheDataSource.Factory {
         val upstreamFactory = OkHttpDataSource.Factory(sharedOkHttpClient)
-            .setUserAgent("KhoaFy/1.2.0 (Android)")
+            .setUserAgent("KhoaFy/1.2.1 (Android)")
         return CacheDataSource.Factory()
             .setCache(getCache(context))
             .setUpstreamDataSourceFactory(upstreamFactory)

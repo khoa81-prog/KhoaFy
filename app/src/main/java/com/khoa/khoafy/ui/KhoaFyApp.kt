@@ -1338,7 +1338,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.2.0", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.2.1", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -1905,11 +1905,7 @@ private fun MainShell(
                         isLoadingDetail = true
                         val matchedArtist = allArtists.firstOrNull { it.name.equals(artistName, ignoreCase = true) }
                         val targetArtistId = s.artistId.ifBlank { matchedArtist?.id.orEmpty() }
-                        detailSongs = if (targetArtistId.isNotBlank()) {
-                            client.getArtistSongs(targetArtistId, artistName)
-                        } else {
-                            client.searchOnline(artistName, songCount = 30)
-                        }
+                        detailSongs = client.getArtistSongs(targetArtistId, artistName)
                         isLoadingDetail = false
                     }
                 }
