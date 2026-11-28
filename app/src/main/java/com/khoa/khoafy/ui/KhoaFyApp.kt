@@ -74,7 +74,7 @@ enum class NavTab(val label: String) {
 
 enum class HomeFilter(val label: String) {
     ALL("Tất cả"),
-    DAILY_MIX("Daily Mix"),
+    DAILY_MIX("Your mixes"),
     RECENT("Gần đây"),
     MOST_PLAYED("Nghe nhiều"),
     SELF_HOSTED("Tự host"),
@@ -1629,7 +1629,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.3.2", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.3.3", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -2291,11 +2291,48 @@ private fun MainShell(
     }
 
     val openDailyMix: (DailyMixItem) -> Unit = { mix ->
-        detailTitle = mix.title
-        detailSubtitle = mix.subtitle
-        detailCoverUrl = client.getCoverArtUrl(mix.coverArtId, 500)
-        detailIsArtist = false
-        detailSongs = mix.songs
+        if (mix.isArtistRadio && mix.artistName.isNotBlank()) {
+            scope.launch {
+                detailTitle = mix.title
+                detailSubtitle = mix.subtitle
+                detailCoverUrl = client.getCoverArtUrl(mix.coverArtId, 500)
+                detailIsArtist = false
+                isLoadingDetail = true
+                detailSongs = mix.songs
+
+                val matchedArtist = allArtists.firstOrNull { it.name.equals(mix.artistName, ignoreCase = true) }
+                val targetArtistId = mix.seedSong?.artistId?.takeIf { it.isNotBlank() } ?: matchedArtist?.id.orEmpty()
+
+                val dArtistTracks = async { client.getArtistSongs(targetArtistId, mix.artistName) }
+                val dSimilarTracks = async {
+                    val seed = mix.seedSong ?: mix.songs.firstOrNull()
+                    if (seed != null) client.getSimilarSongs(seed, 35) else emptyList()
+                }
+
+                val artistTracks = dArtistTracks.await()
+                val similarTracks = dSimilarTracks.await()
+
+                // Interleave artist's own tracks with similar tracks (up to 50 tracks like Mirasonic Radio)
+                val merged = LinkedHashMap<String, Song>()
+                mix.songs.forEach { merged[it.id] = it }
+                val maxLen = maxOf(artistTracks.size, similarTracks.size)
+                for (i in 0 until maxLen) {
+                    if (i < artistTracks.size) merged[artistTracks[i].id] = artistTracks[i]
+                    if (i < similarTracks.size) merged[similarTracks[i].id] = similarTracks[i]
+                    if (merged.size >= 50) break
+                }
+                val finalTracks = merged.values.toList().take(50)
+                detailSongs = finalTracks
+                detailSubtitle = "${mix.artistName} • ${str.songsCount(finalTracks.size)}"
+                isLoadingDetail = false
+            }
+        } else {
+            detailTitle = mix.title
+            detailSubtitle = mix.subtitle
+            detailCoverUrl = client.getCoverArtUrl(mix.coverArtId, 500)
+            detailIsArtist = false
+            detailSongs = mix.songs
+        }
     }
 
     val openLikedSongs: () -> Unit = {
@@ -2598,14 +2635,18 @@ private data class DailyMixItem(
     val subtitle: String,
     val coverArtId: String?,
     val badgeColor: Color,
-    val songs: List<Song>
+    val songs: List<Song>,
+    val isArtistRadio: Boolean = false,
+    val artistName: String = "",
+    val seedSong: Song? = null
 )
 
 private fun buildDailyMixes(
     recentlyPlayed: List<Song>,
     likedSongs: List<Song>,
     losslessSongs: List<Song>,
-    randomSongs: List<Song>
+    randomSongs: List<Song>,
+    allArtists: List<ArtistItem> = emptyList()
 ): List<DailyMixItem> {
     val allPool = (recentlyPlayed + likedSongs + losslessSongs + randomSongs).distinctBy { it.id }
     if (allPool.size < 4) return emptyList()
@@ -2614,28 +2655,46 @@ private fun buildDailyMixes(
     val daySeed = cal.get(Calendar.YEAR) * 1000L + cal.get(Calendar.DAY_OF_YEAR)
     val rng = java.util.Random(daySeed)
 
-    val badgePalette = listOf(
+    val mixBadgePalette = listOf(
         Color(0xFF1DB954),
         Color(0xFF2196F3),
         Color(0xFFFF9800),
         Color(0xFFA855F7)
     )
+    val radioBadgePalette = listOf(
+        Color(0xFFEB5432),
+        Color(0xFF00BCD4),
+        Color(0xFFEC4899),
+        Color(0xFFF5C542)
+    )
 
-    val artistCounts = LinkedHashMap<String, MutableList<Song>>()
-    (recentlyPlayed + likedSongs).forEach { s ->
-        val key = s.artist.trim()
-        if (key.isNotBlank() && key != "Nghệ sĩ không rõ") {
-            artistCounts.getOrPut(key) { mutableListOf() }.add(s)
+    // Score artists by listening frequency (recent plays weighted x2 + liked songs x1)
+    val artistScores = LinkedHashMap<String, Int>()
+    val artistSongsMap = LinkedHashMap<String, MutableList<Song>>()
+
+    fun addArtistTrack(s: Song, weight: Int) {
+        val raw = s.artist.trim()
+        if (raw.isBlank() || raw.equals("Nghệ sĩ không rõ", true) || raw.equals("Various Artists", true) || raw.equals("Unknown Artist", true)) {
+            return
         }
+        val primary = raw.split(",", "&", "ft.", "feat.", "|").firstOrNull()?.trim().orEmpty()
+        if (primary.isBlank()) return
+        artistScores[primary] = (artistScores[primary] ?: 0) + weight
+        artistSongsMap.getOrPut(primary) { mutableListOf() }.add(s)
     }
-    val topArtistGroups = artistCounts.entries
-        .sortedByDescending { it.value.size }
-        .map { it.key to it.value.distinctBy { s -> s.id } }
+
+    recentlyPlayed.forEach { addArtistTrack(it, 2) }
+    likedSongs.forEach { addArtistTrack(it, 1) }
+
+    val topArtistGroups = artistScores.entries
+        .sortedByDescending { it.value }
+        .map { it.key to (artistSongsMap[it.key]?.distinctBy { s -> s.id } ?: emptyList()) }
+        .filter { it.second.isNotEmpty() }
 
     val mixes = mutableListOf<DailyMixItem>()
     val usedLeadIds = HashSet<String>()
 
-    fun makeMix(num: Int, seedTracks: List<Song>, fallbackPool: List<Song>): DailyMixItem? {
+    fun makeDailyMix(num: Int, seedTracks: List<Song>, fallbackPool: List<Song>): DailyMixItem? {
         val combined = LinkedHashMap<String, Song>()
         seedTracks.forEach { combined[it.id] = it }
         val extras = fallbackPool.filter { it.id !in combined }.toMutableList()
@@ -2656,24 +2715,61 @@ private fun buildDailyMixes(
             id = "daily_mix_$num",
             number = num,
             title = "Daily Mix $num",
-            subtitle = if (artistsSummary.isNotBlank()) "$artistsSummary..." else "Mix #${num}",
+            subtitle = if (artistsSummary.isNotBlank()) "$artistsSummary..." else "Mix #$num",
             coverArtId = lead.coverArtId,
-            badgeColor = badgePalette[(num - 1) % badgePalette.size],
-            songs = list
+            badgeColor = mixBadgePalette[(num - 1) % mixBadgePalette.size],
+            songs = list,
+            isArtistRadio = false
         )
     }
 
+    // 1. Keep all 4 Daily Mixes (Daily Mix 1 - 4)
     val mix1Seeds = topArtistGroups.take(2).flatMap { it.second }.ifEmpty { recentlyPlayed.take(10) }
-    makeMix(1, mix1Seeds, likedSongs + randomSongs)?.let { mixes.add(it) }
+    makeDailyMix(1, mix1Seeds, likedSongs + randomSongs)?.let { mixes.add(it) }
 
     val mix2Seeds = topArtistGroups.drop(2).take(3).flatMap { it.second }.ifEmpty { likedSongs.shuffled(rng).take(10) }
-    makeMix(2, mix2Seeds, recentlyPlayed + randomSongs)?.let { mixes.add(it) }
+    makeDailyMix(2, mix2Seeds, recentlyPlayed + randomSongs)?.let { mixes.add(it) }
 
     val mix3Seeds = if (losslessSongs.size >= 4) losslessSongs.shuffled(rng).take(12) else likedSongs.reversed().take(10)
-    makeMix(3, mix3Seeds, losslessSongs + randomSongs)?.let { mixes.add(it) }
+    makeDailyMix(3, mix3Seeds, losslessSongs + randomSongs)?.let { mixes.add(it) }
 
     val mix4Seeds = randomSongs.shuffled(rng).take(12)
-    makeMix(4, mix4Seeds, likedSongs + recentlyPlayed)?.let { mixes.add(it) }
+    makeDailyMix(4, mix4Seeds, likedSongs + recentlyPlayed)?.let { mixes.add(it) }
+
+    // 2. Append 4 Artist Radio Mixes for top 4 most-listened artists (swipe horizontally in the same row!)
+    val radioArtists = topArtistGroups.take(4).toMutableList()
+    if (radioArtists.size < 4 && allArtists.isNotEmpty()) {
+        val existingNames = radioArtists.map { it.first.lowercase() }.toHashSet()
+        for (ar in allArtists) {
+            if (radioArtists.size >= 4) break
+            if (ar.name.isNotBlank() && existingNames.add(ar.name.lowercase())) {
+                val matchingSong = allPool.firstOrNull { it.artist.contains(ar.name, ignoreCase = true) }
+                if (matchingSong != null) {
+                    radioArtists.add(ar.name to listOf(matchingSong))
+                }
+            }
+        }
+    }
+
+    radioArtists.forEachIndexed { idx, (artistName, artistTracks) ->
+        val seed = artistTracks.first()
+        val matchedArtistObj = allArtists.firstOrNull { it.name.equals(artistName, ignoreCase = true) }
+        val coverId = matchedArtistObj?.coverArtId?.takeIf { it.isNotBlank() } ?: seed.coverArtId
+        mixes.add(
+            DailyMixItem(
+                id = "artist_radio_${artistName.lowercase()}_$idx",
+                number = idx + 1,
+                title = "$artistName Radio",
+                subtitle = "$artistName & nghệ sĩ tương tự...",
+                coverArtId = coverId,
+                badgeColor = radioBadgePalette[idx % radioBadgePalette.size],
+                songs = artistTracks,
+                isArtistRadio = true,
+                artistName = artistName,
+                seedSong = seed
+            )
+        )
+    }
 
     return mixes
 }
@@ -2713,8 +2809,8 @@ private fun HomeTab(
     val displayArtists = remember(starredData.artists, allArtists) {
         if (starredData.artists.isNotEmpty()) starredData.artists else allArtists.take(15)
     }
-    val dailyMixes = remember(recentlyPlayedLocal, starredData.songs, selfHostedLosslessSongs, randomSongs) {
-        buildDailyMixes(recentlyPlayedLocal, starredData.songs, selfHostedLosslessSongs, randomSongs)
+    val dailyMixes = remember(recentlyPlayedLocal, starredData.songs, selfHostedLosslessSongs, randomSongs, allArtists) {
+        buildDailyMixes(recentlyPlayedLocal, starredData.songs, selfHostedLosslessSongs, randomSongs, allArtists)
     }
     val quickPool = remember(randomSongs, starredData.songs, selfHostedLosslessSongs, recentlyPlayedLocal) {
         if (randomSongs.size >= 8) {
@@ -2914,7 +3010,8 @@ private fun HomeTab(
                                             CoverArtBox(
                                                 url = client.getCoverArtUrl(mix.coverArtId, 600),
                                                 contentDescription = mix.title,
-                                                modifier = Modifier.fillMaxSize()
+                                                modifier = Modifier.fillMaxSize(),
+                                                fallbackIcon = if (mix.isArtistRadio) Icons.Rounded.Radio else Icons.Rounded.AutoAwesome
                                             )
                                             // Top & bottom dark gradient scrim for crisp text legibility
                                             Box(
@@ -2931,7 +3028,7 @@ private fun HomeTab(
                                                         )
                                                     )
                                             )
-                                            // Top overlay: Title + track count + Play button
+                                            // Top overlay: Badge + Title + Track count + Play button
                                             Row(
                                                 modifier = Modifier
                                                     .align(Alignment.TopStart)
@@ -2947,7 +3044,7 @@ private fun HomeTab(
                                                             .padding(horizontal = 8.dp, vertical = 3.dp)
                                                     ) {
                                                         Text(
-                                                            "MIX ${mix.number}",
+                                                            if (mix.isArtistRadio) "RADIO" else "MIX ${mix.number}",
                                                             color = Color.Black,
                                                             fontWeight = FontWeight.ExtraBold,
                                                             fontSize = 11.sp
@@ -2963,7 +3060,7 @@ private fun HomeTab(
                                                         overflow = TextOverflow.Ellipsis
                                                     )
                                                     Text(
-                                                        str.songsCount(mix.songs.size),
+                                                        if (mix.isArtistRadio) str.songsCount(50) else str.songsCount(mix.songs.size),
                                                         color = Color.White.copy(alpha = 0.82f),
                                                         fontSize = 13.sp,
                                                         fontWeight = FontWeight.Medium
@@ -2976,7 +3073,9 @@ private fun HomeTab(
                                                         .background(Color.Black.copy(alpha = 0.55f))
                                                         .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
                                                         .clickable {
-                                                            if (mix.songs.isNotEmpty()) {
+                                                            if (mix.isArtistRadio && mix.seedSong != null) {
+                                                                onPlayWithRadio(mix.seedSong)
+                                                            } else if (mix.songs.isNotEmpty()) {
                                                                 onPlaySong(mix.songs, 0)
                                                             }
                                                         },
