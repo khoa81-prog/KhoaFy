@@ -109,6 +109,7 @@ class PlayerStateHolder(
     }
 
     init {
+        AudioEffectsManager.applySettings(_state.value.settings)
         initCastSafely()
         scope.launch {
             connectController()
@@ -208,6 +209,7 @@ class PlayerStateHolder(
     fun updateSettings(newSettings: AppSettings) {
         prefs.saveSettings(newSettings)
         _state.value = _state.value.copy(settings = newSettings)
+        AudioEffectsManager.applySettings(newSettings)
     }
 
     fun clearLocalHistory() {

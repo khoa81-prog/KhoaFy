@@ -135,7 +135,22 @@ data class AppStrings(
     val newVersionFound: (String) -> String,
     val downloadAndInstallBtn: String,
     val downloadingApkProgress: (Int) -> String,
-    val updateErrorPrefix: String
+    val updateErrorPrefix: String,
+    val filterDailyMix: String,
+    val dailyMixHeader: String,
+    val dailyMixSubtitle: String,
+    val sectionTheme: String,
+    val sectionAudioEffects: String,
+    val volumeNormTitle: String,
+    val volumeNormDesc: String,
+    val eqTitle: String,
+    val eqSubtitleOn: (String) -> String,
+    val eqSubtitleOff: String,
+    val eqDialogTitle: String,
+    val eqEnableSwitch: String,
+    val eqResetFlat: String,
+    val restoreHiddenPlaylistsBtn: (Int) -> String,
+    val hiddenPlaylistsRestoredMsg: String
 )
 
 val VietnameseStrings = AppStrings(
@@ -271,7 +286,22 @@ val VietnameseStrings = AppStrings(
     newVersionFound = { v -> "Có bản cập nhật mới: KhoaFy v$v!" },
     downloadAndInstallBtn = "Tải & Cập nhật ngay",
     downloadingApkProgress = { pct -> "Đang tải bản cập nhật... $pct%" },
-    updateErrorPrefix = "Lỗi kiểm tra cập nhật:"
+    updateErrorPrefix = "Lỗi kiểm tra cập nhật:",
+    filterDailyMix = "Daily Mix",
+    dailyMixHeader = "Daily Mix cho hôm nay",
+    dailyMixSubtitle = "Tạo riêng theo gu nghe nhạc mỗi ngày của bạn",
+    sectionTheme = "GIAO DIỆN & MÀU CHỦ ĐẠO",
+    sectionAudioEffects = "ÂM THANH & EQUALIZER",
+    volumeNormTitle = "Đồng bộ âm lượng bài hát",
+    volumeNormDesc = "Cân bằng mức âm lượng đồng đều giữa nhạc YouTube và nhạc Lossless",
+    eqTitle = "Bộ cân bằng âm thanh (Equalizer)",
+    eqSubtitleOn = { p -> "Đang bật • Chế độ: $p" },
+    eqSubtitleOff = "Đang tắt • Bấm để tinh chỉnh 5 dải tần",
+    eqDialogTitle = "Equalizer 5 dải tần",
+    eqEnableSwitch = "Bật Equalizer",
+    eqResetFlat = "Đặt phẳng",
+    restoreHiddenPlaylistsBtn = { n -> "Hiện lại $n playlist đã ẩn" },
+    hiddenPlaylistsRestoredMsg = "Đã khôi phục các playlist đã ẩn."
 )
 
 val EnglishStrings = AppStrings(
@@ -407,7 +437,22 @@ val EnglishStrings = AppStrings(
     newVersionFound = { v -> "New version available: KhoaFy v$v!" },
     downloadAndInstallBtn = "Download & Update",
     downloadingApkProgress = { pct -> "Downloading update... $pct%" },
-    updateErrorPrefix = "Update check failed:"
+    updateErrorPrefix = "Update check failed:",
+    filterDailyMix = "Daily Mix",
+    dailyMixHeader = "Made For You • Daily Mix",
+    dailyMixSubtitle = "Refreshed daily based on your listening taste",
+    sectionTheme = "THEME & ACCENT COLOR",
+    sectionAudioEffects = "AUDIO & EQUALIZER",
+    volumeNormTitle = "Volume Normalization",
+    volumeNormDesc = "Keep volume consistent across YouTube Music and Lossless tracks",
+    eqTitle = "Equalizer",
+    eqSubtitleOn = { p -> "Active • Preset: $p" },
+    eqSubtitleOff = "Off • Tap to tune 5-band EQ",
+    eqDialogTitle = "5-Band Equalizer",
+    eqEnableSwitch = "Enable Equalizer",
+    eqResetFlat = "Reset Flat",
+    restoreHiddenPlaylistsBtn = { n -> "Restore $n hidden playlists" },
+    hiddenPlaylistsRestoredMsg = "Restored hidden playlists."
 )
 
 val LocalStrings = staticCompositionLocalOf { VietnameseStrings }

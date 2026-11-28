@@ -37,6 +37,12 @@ class PrefsStore(context: Context) {
             .putString("app_language", settings.language)
             .putString("home_section_order", settings.homeSectionOrder.joinToString(","))
             .putStringSet("hidden_home_sections", settings.hiddenHomeSections)
+            .putStringSet("hidden_playlist_ids", settings.hiddenPlaylistIds)
+            .putBoolean("volume_normalization", settings.volumeNormalization)
+            .putBoolean("eq_enabled", settings.eqEnabled)
+            .putString("eq_preset", settings.eqPreset)
+            .putString("eq_bands_db", settings.eqBandsDb.joinToString(","))
+            .putString("theme_id", settings.themeId)
             .apply()
     }
 
@@ -50,13 +56,23 @@ class PrefsStore(context: Context) {
             HomeSectionIds.DEFAULT_ORDER
         }
         val hidden = prefs.getStringSet("hidden_home_sections", emptySet())?.toSet() ?: emptySet()
+        val hiddenPl = prefs.getStringSet("hidden_playlist_ids", emptySet())?.toSet() ?: emptySet()
+        val bandsRaw = prefs.getString("eq_bands_db", null)
+        val parsedBands = bandsRaw?.split(",")?.mapNotNull { it.toIntOrNull()?.coerceIn(-12, 12) }
+            ?.takeIf { it.size == 5 } ?: listOf(0, 0, 0, 0, 0)
         return AppSettings(
             maxBitRateKbps = prefs.getInt("max_bitrate_kbps", 0),
             keepScreenOn = prefs.getBoolean("keep_screen_on", false),
             autoPlaySimilar = prefs.getBoolean("auto_play_similar", true),
             language = prefs.getString("app_language", "vi") ?: "vi",
             homeSectionOrder = parsedOrder,
-            hiddenHomeSections = hidden
+            hiddenHomeSections = hidden,
+            hiddenPlaylistIds = hiddenPl,
+            volumeNormalization = prefs.getBoolean("volume_normalization", false),
+            eqEnabled = prefs.getBoolean("eq_enabled", false),
+            eqPreset = prefs.getString("eq_preset", "flat") ?: "flat",
+            eqBandsDb = parsedBands,
+            themeId = prefs.getString("theme_id", "green") ?: "green"
         )
     }
 

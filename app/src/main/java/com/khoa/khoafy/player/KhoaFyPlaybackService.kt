@@ -5,6 +5,7 @@ import android.content.Intent
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
@@ -54,6 +55,13 @@ class KhoaFyPlaybackService : MediaSessionService() {
             .setPauseAtEndOfMediaItems(false) // Native Gapless Playback
             .build()
 
+        AudioEffectsManager.attachToSession(player.audioSessionId)
+        player.addListener(object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                AudioEffectsManager.attachToSession(audioSessionId)
+            }
+        })
+
         val openAppIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra("open_now_playing", true)
@@ -76,6 +84,7 @@ class KhoaFyPlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         AudioCacheManager.cancelActivePreload()
+        AudioEffectsManager.release()
         mediaSession?.run {
             player.release()
             release()

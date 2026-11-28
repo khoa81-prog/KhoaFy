@@ -12,6 +12,7 @@ data class ServerConfig(
 object HomeSectionIds {
     const val QUICK_GRID = "quick_grid"
     const val RECENTLY_PLAYED = "recently_played"
+    const val DAILY_MIX = "daily_mix"
     const val RECENT_ALBUMS = "recent_albums"
     const val MOST_PLAYED = "most_played"
     const val SELF_HOSTED = "self_hosted"
@@ -24,6 +25,7 @@ object HomeSectionIds {
     val DEFAULT_ORDER = listOf(
         QUICK_GRID,
         RECENTLY_PLAYED,
+        DAILY_MIX,
         RECENT_ALBUMS,
         MOST_PLAYED,
         SELF_HOSTED,
@@ -41,7 +43,13 @@ data class AppSettings(
     val autoPlaySimilar: Boolean = true,
     val language: String = "vi", // "vi" or "en"
     val homeSectionOrder: List<String> = HomeSectionIds.DEFAULT_ORDER,
-    val hiddenHomeSections: Set<String> = emptySet()
+    val hiddenHomeSections: Set<String> = emptySet(),
+    val hiddenPlaylistIds: Set<String> = emptySet(),
+    val volumeNormalization: Boolean = false,
+    val eqEnabled: Boolean = false,
+    val eqPreset: String = "flat",
+    val eqBandsDb: List<Int> = listOf(0, 0, 0, 0, 0),
+    val themeId: String = "green"
 )
 
 data class HomeCacheSnapshot(

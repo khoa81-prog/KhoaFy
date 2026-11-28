@@ -74,6 +74,7 @@ enum class NavTab(val label: String) {
 
 enum class HomeFilter(val label: String) {
     ALL("Tất cả"),
+    DAILY_MIX("Daily Mix"),
     RECENT("Gần đây"),
     MOST_PLAYED("Nghe nhiều"),
     SELF_HOSTED("Tự host"),
@@ -640,6 +641,7 @@ private fun homeSectionDisplayName(sectionId: String): String {
     return when (sectionId) {
         HomeSectionIds.QUICK_GRID -> str.homeSecQuickGrid
         HomeSectionIds.RECENTLY_PLAYED -> str.recentlyPlayed
+        HomeSectionIds.DAILY_MIX -> str.dailyMixHeader
         HomeSectionIds.RECENT_ALBUMS -> str.recentAlbums
         HomeSectionIds.MOST_PLAYED -> str.mostPlayed
         HomeSectionIds.SELF_HOSTED -> str.selfHostedMusic
@@ -779,6 +781,156 @@ fun HomeLayoutDialog(
     )
 }
 
+private data class EqPresetSpec(
+    val id: String,
+    val label: String,
+    val bandsDb: List<Int>
+)
+
+private val EqPresets = listOf(
+    EqPresetSpec("flat", "Flat", listOf(0, 0, 0, 0, 0)),
+    EqPresetSpec("bolero", "Bolero / Vocal", listOf(2, 1, 3, 2, 1)),
+    EqPresetSpec("bass", "Bass Boost", listOf(7, 4, 0, 1, 2)),
+    EqPresetSpec("car", "Car / Alpine", listOf(5, 2, -1, 3, 4)),
+    EqPresetSpec("acoustic", "Acoustic", listOf(3, 2, 1, 3, 2)),
+    EqPresetSpec("pop", "Pop", listOf(-1, 2, 4, 2, -1)),
+    EqPresetSpec("rock", "Rock", listOf(5, 3, -1, 3, 5)),
+    EqPresetSpec("jazz", "Jazz", listOf(3, 2, -1, 2, 4))
+)
+
+private val EqBandLabels = listOf("60 Hz", "230 Hz", "910 Hz", "3.6 kHz", "14 kHz")
+
+@Composable
+fun EqualizerDialog(
+    settings: AppSettings,
+    onUpdateSettings: (AppSettings) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val str = LocalStrings.current
+    var enabled by remember(settings.eqEnabled) { mutableStateOf(settings.eqEnabled) }
+    var preset by remember(settings.eqPreset) { mutableStateOf(settings.eqPreset) }
+    var bands by remember(settings.eqBandsDb) {
+        mutableStateOf(if (settings.eqBandsDb.size == 5) settings.eqBandsDb else listOf(0, 0, 0, 0, 0))
+    }
+
+    fun pushUpdate(newEn: Boolean, newPreset: String, newBands: List<Int>) {
+        enabled = newEn
+        preset = newPreset
+        bands = newBands
+        onUpdateSettings(settings.copy(eqEnabled = newEn, eqPreset = newPreset, eqBandsDb = newBands))
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SpotifySurface,
+        titleContentColor = SpotifyTextPrimary,
+        textContentColor = SpotifyTextPrimary,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Equalizer, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(24.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(str.eqDialogTitle, style = MaterialTheme.typography.titleLarge)
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(SpotifySurfaceLight)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(str.eqEnableSwitch, color = SpotifyTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Switch(
+                        checked = enabled,
+                        onCheckedChange = { pushUpdate(it, preset, bands) },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = SpotifyGreen)
+                    )
+                }
+
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(EqPresets) { p ->
+                        val selected = preset == p.id
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(if (selected) SpotifyGreen else SpotifySurfaceLight)
+                                .clickable { pushUpdate(true, p.id, p.bandsDb) }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                p.label,
+                                color = if (selected) Color.Black else SpotifyTextPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    EqBandLabels.forEachIndexed { idx, freq ->
+                        val dbVal = bands.getOrElse(idx) { 0 }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                freq,
+                                color = SpotifyTextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.width(48.dp)
+                            )
+                            Slider(
+                                value = dbVal.toFloat(),
+                                onValueChange = { v ->
+                                    val updated = bands.toMutableList()
+                                    updated[idx] = v.toInt().coerceIn(-12, 12)
+                                    pushUpdate(true, "custom", updated)
+                                },
+                                valueRange = -12f..12f,
+                                steps = 23,
+                                enabled = enabled,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = SpotifyGreen,
+                                    activeTrackColor = SpotifyGreen,
+                                    inactiveTrackColor = SpotifySurfaceLight
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                if (dbVal > 0) "+${dbVal}dB" else "${dbVal}dB",
+                                color = if (enabled) SpotifyTextPrimary else SpotifyTextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.width(42.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { pushUpdate(enabled, "flat", listOf(0, 0, 0, 0, 0)) }) {
+                Text(str.eqResetFlat, color = SpotifyTextSecondary)
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen),
+                shape = RoundedCornerShape(20.dp)
+            ) {
+                Text(str.closeLabel, color = Color.Black, fontWeight = FontWeight.Bold)
+            }
+        }
+    )
+}
+
 @Composable
 fun SettingsScreen(
     client: SubsonicClient,
@@ -811,6 +963,16 @@ fun SettingsScreen(
             settings = state.settings,
             onUpdateSettings = { updated -> player.updateSettings(updated) },
             onDismiss = { showHomeLayout = false }
+        )
+    }
+
+    var showEqualizer by remember { mutableStateOf(false) }
+
+    if (showEqualizer) {
+        EqualizerDialog(
+            settings = state.settings,
+            onUpdateSettings = { updated -> player.updateSettings(updated) },
+            onDismiss = { showEqualizer = false }
         )
     }
 
@@ -923,6 +1085,56 @@ fun SettingsScreen(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp
                             )
+                        }
+                    }
+                }
+            }
+
+            // 1.25 Theme & Accent Color Picker
+            item {
+                Text(str.sectionTheme, color = SpotifyTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Spacer(Modifier.height(8.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(SpotifySurface)
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    val activeTheme = AppThemeColor.fromId(state.settings.themeId)
+                    Text(
+                        if (state.settings.language == "en") activeTheme.nameEn else activeTheme.nameVi,
+                        color = SpotifyTextPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(AppThemeColor.entries) { t ->
+                            val selected = state.settings.themeId == t.id
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(t.color)
+                                    .then(
+                                        if (selected) Modifier.border(3.dp, Color.White, CircleShape)
+                                        else Modifier
+                                    )
+                                    .clickable {
+                                        player.updateSettings(state.settings.copy(themeId = t.id))
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (selected) {
+                                    Icon(
+                                        Icons.Rounded.Check,
+                                        contentDescription = t.nameEn,
+                                        tint = Color.Black,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1045,6 +1257,69 @@ fun SettingsScreen(
                                 Icon(Icons.Rounded.Check, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(20.dp))
                             }
                         }
+                    }
+                }
+            }
+
+            // 2.5 Audio Effects: Volume Normalization + 5-Band Equalizer
+            item {
+                Text(str.sectionAudioEffects, color = SpotifyTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Spacer(Modifier.height(8.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(SpotifySurface)
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(str.volumeNormTitle, color = SpotifyTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                            Text(str.volumeNormDesc, color = SpotifyTextSecondary, fontSize = 12.sp)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Switch(
+                            checked = state.settings.volumeNormalization,
+                            onCheckedChange = { checked ->
+                                player.updateSettings(state.settings.copy(volumeNormalization = checked))
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.Black,
+                                checkedTrackColor = SpotifyGreen
+                            )
+                        )
+                    }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    val presetLabel = EqPresets.firstOrNull { it.id == state.settings.eqPreset }?.label ?: "Custom"
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showEqualizer = true }
+                            .padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(SpotifyGreen.copy(alpha = 0.18f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.Equalizer, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(22.dp))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(str.eqTitle, color = SpotifyTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                            Text(
+                                if (state.settings.eqEnabled) str.eqSubtitleOn(presetLabel) else str.eqSubtitleOff,
+                                color = if (state.settings.eqEnabled) SpotifyGreen else SpotifyTextSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = SpotifyTextSecondary)
                     }
                 }
             }
@@ -1182,6 +1457,22 @@ fun SettingsScreen(
                             shape = RoundedCornerShape(20.dp)
                         ) {
                             Text(str.clearHistoryBtn, color = SpotifyTextPrimary, fontSize = 13.sp)
+                        }
+                    }
+                    if (state.settings.hiddenPlaylistIds.isNotEmpty()) {
+                        OutlinedButton(
+                            onClick = {
+                                player.updateSettings(state.settings.copy(hiddenPlaylistIds = emptySet()))
+                                onPlaylistsUpdated()
+                                cacheClearedMsg = str.hiddenPlaylistsRestoredMsg
+                            },
+                            shape = RoundedCornerShape(20.dp)
+                        ) {
+                            Text(
+                                str.restoreHiddenPlaylistsBtn(state.settings.hiddenPlaylistIds.size),
+                                color = SpotifyGreen,
+                                fontSize = 13.sp
+                            )
                         }
                     }
                 }
@@ -1338,7 +1629,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.2.1", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.3.0", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -1586,6 +1877,8 @@ fun KhoaFyApp(
     }
 
     val strings = if (playbackState.settings.language == "en") EnglishStrings else VietnameseStrings
+    val activeAccent = AppThemeColor.fromId(playbackState.settings.themeId).color
+    KhoaFyTheme(accentColor = activeAccent) {
     CompositionLocalProvider(LocalStrings provides strings) {
         if (config == null) {
             LoginScreen(
@@ -1715,6 +2008,7 @@ private fun LoginScreen(onLoginSuccess: (ServerConfig) -> Unit) {
                 }
             }
         }
+    }
     }
 }
 
@@ -1922,6 +2216,10 @@ private fun MainShell(
     val cfg = LocalConfiguration.current
     val isLandscape = cfg.screenWidthDp > cfg.screenHeightDp
 
+    val visiblePlaylists = remember(playlists, playbackState.settings.hiddenPlaylistIds) {
+        playlists.filterNot { it.id in playbackState.settings.hiddenPlaylistIds }
+    }
+
     val openPlaylist: (PlaylistItem) -> Unit = { pl ->
         scope.launch {
             detailTitle = pl.name
@@ -1983,6 +2281,14 @@ private fun MainShell(
         }
     }
 
+    val openDailyMix: (DailyMixItem) -> Unit = { mix ->
+        detailTitle = mix.title
+        detailSubtitle = mix.subtitle
+        detailCoverUrl = client.getCoverArtUrl(mix.coverArtId, 500)
+        detailIsArtist = false
+        detailSongs = mix.songs
+    }
+
     val openLikedSongs: () -> Unit = {
         detailTitle = str.likedSongs
         detailSubtitle = str.songsCount(starredData.songs.size)
@@ -2042,7 +2348,7 @@ private fun MainShell(
                             mostPlayedAlbums = mostPlayedAlbums,
                             selfHostedLosslessSongs = selfHostedLosslessSongs,
                             newestAlbums = newestAlbums,
-                            playlists = playlists,
+                            playlists = visiblePlaylists,
                             starredData = starredData,
                             allArtists = allArtists,
                             randomSongs = randomSongs,
@@ -2061,7 +2367,8 @@ private fun MainShell(
                             onOpenAlbum = openAlbum,
                             onOpenPlaylist = openPlaylist,
                             onOpenArtist = openArtist,
-                            onOpenLikedSongs = openLikedSongs
+                            onOpenLikedSongs = openLikedSongs,
+                            onOpenDailyMix = openDailyMix
                         )
                         NavTab.SEARCH -> SearchTab(
                             client = client,
@@ -2077,18 +2384,18 @@ private fun MainShell(
                         )
                         NavTab.LIBRARY -> LibraryTab(
                             client = client,
-                            playlists = playlists,
+                            playlists = visiblePlaylists,
                             starredData = starredData,
                             allArtists = allArtists,
                             newestAlbums = newestAlbums,
                             currentSongId = playbackState.currentSong?.id,
                             onOpenPlaylist = openPlaylist,
                             onDeletePlaylist = { pl ->
+                                val updatedHidden = playbackState.settings.hiddenPlaylistIds + pl.id
+                                player.updateSettings(playbackState.settings.copy(hiddenPlaylistIds = updatedHidden))
+                                playlists = playlists.filterNot { it.id == pl.id }
                                 scope.launch {
-                                    val res = client.deletePlaylist(pl.id)
-                                    if (res.isSuccess) {
-                                        playlists = playlists.filterNot { it.id == pl.id }
-                                    }
+                                    client.deletePlaylist(pl.id)
                                 }
                             },
                             onOpenAlbum = openAlbum,
@@ -2255,6 +2562,7 @@ private fun homeFilterLabel(f: HomeFilter): String {
     val str = LocalStrings.current
     return when (f) {
         HomeFilter.ALL -> str.filterAll
+        HomeFilter.DAILY_MIX -> str.filterDailyMix
         HomeFilter.RECENT -> str.filterRecent
         HomeFilter.MOST_PLAYED -> str.filterMostPlayed
         HomeFilter.SELF_HOSTED -> str.filterSelfHosted
@@ -2272,6 +2580,93 @@ private fun libraryFilterLabel(f: LibraryFilter): String {
         LibraryFilter.ARTISTS -> str.libArtists
         LibraryFilter.ALBUMS -> str.libAlbums
     }
+}
+
+private data class DailyMixItem(
+    val id: String,
+    val number: Int,
+    val title: String,
+    val subtitle: String,
+    val coverArtId: String?,
+    val badgeColor: Color,
+    val songs: List<Song>
+)
+
+private fun buildDailyMixes(
+    recentlyPlayed: List<Song>,
+    likedSongs: List<Song>,
+    losslessSongs: List<Song>,
+    randomSongs: List<Song>
+): List<DailyMixItem> {
+    val allPool = (recentlyPlayed + likedSongs + losslessSongs + randomSongs).distinctBy { it.id }
+    if (allPool.size < 4) return emptyList()
+
+    val cal = Calendar.getInstance()
+    val daySeed = cal.get(Calendar.YEAR) * 1000L + cal.get(Calendar.DAY_OF_YEAR)
+    val rng = java.util.Random(daySeed)
+
+    val badgePalette = listOf(
+        Color(0xFF1DB954),
+        Color(0xFF2196F3),
+        Color(0xFFFF9800),
+        Color(0xFFA855F7)
+    )
+
+    val artistCounts = LinkedHashMap<String, MutableList<Song>>()
+    (recentlyPlayed + likedSongs).forEach { s ->
+        val key = s.artist.trim()
+        if (key.isNotBlank() && key != "Nghệ sĩ không rõ") {
+            artistCounts.getOrPut(key) { mutableListOf() }.add(s)
+        }
+    }
+    val topArtistGroups = artistCounts.entries
+        .sortedByDescending { it.value.size }
+        .map { it.key to it.value.distinctBy { s -> s.id } }
+
+    val mixes = mutableListOf<DailyMixItem>()
+    val usedLeadIds = HashSet<String>()
+
+    fun makeMix(num: Int, seedTracks: List<Song>, fallbackPool: List<Song>): DailyMixItem? {
+        val combined = LinkedHashMap<String, Song>()
+        seedTracks.forEach { combined[it.id] = it }
+        val extras = fallbackPool.filter { it.id !in combined }.toMutableList()
+        java.util.Collections.shuffle(extras, rng)
+        for (s in extras) {
+            if (combined.size >= 18) break
+            combined[s.id] = s
+        }
+        val list = combined.values.toList()
+        if (list.isEmpty()) return null
+        val lead = list.firstOrNull { usedLeadIds.add(it.id) } ?: list.first()
+        val artistsSummary = list.map { it.artist.trim() }
+            .filter { it.isNotBlank() && it != "Nghệ sĩ không rõ" }
+            .distinct()
+            .take(3)
+            .joinToString(", ")
+        return DailyMixItem(
+            id = "daily_mix_$num",
+            number = num,
+            title = "Daily Mix $num",
+            subtitle = if (artistsSummary.isNotBlank()) "$artistsSummary..." else "Mix #${num}",
+            coverArtId = lead.coverArtId,
+            badgeColor = badgePalette[(num - 1) % badgePalette.size],
+            songs = list
+        )
+    }
+
+    val mix1Seeds = topArtistGroups.take(2).flatMap { it.second }.ifEmpty { recentlyPlayed.take(10) }
+    makeMix(1, mix1Seeds, likedSongs + randomSongs)?.let { mixes.add(it) }
+
+    val mix2Seeds = topArtistGroups.drop(2).take(3).flatMap { it.second }.ifEmpty { likedSongs.shuffled(rng).take(10) }
+    makeMix(2, mix2Seeds, recentlyPlayed + randomSongs)?.let { mixes.add(it) }
+
+    val mix3Seeds = if (losslessSongs.size >= 4) losslessSongs.shuffled(rng).take(12) else likedSongs.reversed().take(10)
+    makeMix(3, mix3Seeds, losslessSongs + randomSongs)?.let { mixes.add(it) }
+
+    val mix4Seeds = randomSongs.shuffled(rng).take(12)
+    makeMix(4, mix4Seeds, likedSongs + recentlyPlayed)?.let { mixes.add(it) }
+
+    return mixes
 }
 
 @Composable
@@ -2301,12 +2696,16 @@ private fun HomeTab(
     onOpenAlbum: (AlbumItem) -> Unit,
     onOpenPlaylist: (PlaylistItem) -> Unit,
     onOpenArtist: (ArtistItem) -> Unit,
-    onOpenLikedSongs: () -> Unit
+    onOpenLikedSongs: () -> Unit,
+    onOpenDailyMix: (DailyMixItem) -> Unit
 ) {
     val str = LocalStrings.current
     var selectedFilter by remember { mutableStateOf(HomeFilter.ALL) }
     val displayArtists = remember(starredData.artists, allArtists) {
         if (starredData.artists.isNotEmpty()) starredData.artists else allArtists.take(15)
+    }
+    val dailyMixes = remember(recentlyPlayedLocal, starredData.songs, selfHostedLosslessSongs, randomSongs) {
+        buildDailyMixes(recentlyPlayedLocal, starredData.songs, selfHostedLosslessSongs, randomSongs)
     }
     val visibleSections = remember(homeSectionOrder, hiddenHomeSections) {
         homeSectionOrder.filter { it !in hiddenHomeSections }
@@ -2466,6 +2865,95 @@ private fun HomeTab(
                                         // Start Smart Radio of similar tracks/artist instead of queueing mixed recent history!
                                         onClick = { onPlayWithRadio(song) }
                                     )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HomeSectionIds.DAILY_MIX -> {
+                    if ((selectedFilter == HomeFilter.ALL || selectedFilter == HomeFilter.DAILY_MIX) && dailyMixes.isNotEmpty()) {
+                        item(key = "sec_daily_mix") {
+                            Column {
+                                SectionHeader(str.dailyMixHeader)
+                                Text(
+                                    str.dailyMixSubtitle,
+                                    color = SpotifyTextSecondary,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(start = 14.dp, top = 2.dp)
+                                )
+                                Spacer(Modifier.height(14.dp))
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                    items(dailyMixes, key = { it.id }) { mix ->
+                                        Column(
+                                            modifier = Modifier
+                                                .width(146.dp)
+                                                .clickable { onOpenDailyMix(mix) }
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(146.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                            ) {
+                                                CoverArtBox(
+                                                    url = client.getCoverArtUrl(mix.coverArtId, 400),
+                                                    contentDescription = mix.title,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .background(
+                                                            Brush.verticalGradient(
+                                                                listOf(
+                                                                    Color.Transparent,
+                                                                    Color.Black.copy(alpha = 0.72f)
+                                                                )
+                                                            )
+                                                        )
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopStart)
+                                                        .padding(8.dp)
+                                                        .clip(RoundedCornerShape(5.dp))
+                                                        .background(mix.badgeColor)
+                                                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                                                ) {
+                                                    Text(
+                                                        "MIX ${mix.number}",
+                                                        color = Color.Black,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        fontSize = 10.sp
+                                                    )
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.BottomStart)
+                                                        .fillMaxWidth()
+                                                        .height(4.dp)
+                                                        .background(mix.badgeColor)
+                                                )
+                                                Text(
+                                                    mix.title,
+                                                    color = Color.White,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    fontSize = 16.sp,
+                                                    modifier = Modifier
+                                                        .align(Alignment.BottomStart)
+                                                        .padding(start = 10.dp, bottom = 10.dp)
+                                                )
+                                            }
+                                            Spacer(Modifier.height(7.dp))
+                                            Text(
+                                                mix.subtitle,
+                                                color = SpotifyTextSecondary,
+                                                fontSize = 12.sp,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
