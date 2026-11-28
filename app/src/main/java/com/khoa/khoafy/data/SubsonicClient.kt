@@ -7,6 +7,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import com.khoa.khoafy.player.AudioCacheManager
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -17,10 +18,7 @@ import java.util.concurrent.TimeUnit
 
 class SubsonicClient(val config: ServerConfig) {
 
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .build()
+    private val http: OkHttpClient = AudioCacheManager.sharedOkHttpClient
 
     // Stable salt/token per session so cover art URLs stay identical (ZERO flickering!)
     private val sessionSalt = UUID.randomUUID().toString().replace("-", "").take(10)
@@ -423,6 +421,11 @@ class SubsonicClient(val config: ServerConfig) {
             }
         }
         playlistId.ifBlank { cleanName }
+    }
+
+    suspend fun deletePlaylist(playlistId: String): Result<Unit> = runCatching {
+        getJson("deletePlaylist.view", mapOf("id" to playlistId))
+        Unit
     }
 
     private fun parseSongs(arr: JSONArray?): List<Song> {

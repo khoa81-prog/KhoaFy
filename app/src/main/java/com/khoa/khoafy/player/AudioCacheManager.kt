@@ -29,9 +29,11 @@ object AudioCacheManager {
     @Volatile
     private var activeWriter: CacheWriter? = null
 
-    private val okHttpClient: OkHttpClient by lazy {
+    // Shared HTTP/2 connection pool between API calls & ExoPlayer audio streams
+    // Eliminates cold TCP+TLS handshake delay on uncached first-track playback
+    val sharedOkHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectionPool(ConnectionPool(6, 5, TimeUnit.MINUTES))
+            .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
@@ -50,8 +52,8 @@ object AudioCacheManager {
     }
 
     fun buildCacheDataSourceFactory(context: Context): CacheDataSource.Factory {
-        val upstreamFactory = OkHttpDataSource.Factory(okHttpClient)
-            .setUserAgent("KhoaFy/0.7.0 (Android)")
+        val upstreamFactory = OkHttpDataSource.Factory(sharedOkHttpClient)
+            .setUserAgent("KhoaFy/1.0.0 (Android)")
         return CacheDataSource.Factory()
             .setCache(getCache(context))
             .setUpstreamDataSourceFactory(upstreamFactory)
@@ -81,15 +83,11 @@ object AudioCacheManager {
         activeWriter = null
     }
 
-    /**
-     * Pre-downloads the next track into SimpleCache in the background (Tempus-style)
-     * so gapless transition or tapping Next starts almost instantaneously.
-     */
     suspend fun preloadTrack(
         context: Context,
         streamUrl: String,
         key: String,
-        maxPreloadBytes: Long = 15L * 1024L * 1024L // ~1-2 min FLAC or full M4A/MP3
+        maxPreloadBytes: Long = 15L * 1024L * 1024L
     ) = withContext(Dispatchers.IO) {
         runCatching {
             val cache = getCache(context)

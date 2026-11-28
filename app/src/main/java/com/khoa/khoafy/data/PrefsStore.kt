@@ -32,6 +32,7 @@ class PrefsStore(context: Context) {
             .putInt("max_bitrate_kbps", settings.maxBitRateKbps)
             .putBoolean("keep_screen_on", settings.keepScreenOn)
             .putBoolean("auto_play_similar", settings.autoPlaySimilar)
+            .putString("app_language", settings.language)
             .apply()
     }
 
@@ -39,7 +40,8 @@ class PrefsStore(context: Context) {
         return AppSettings(
             maxBitRateKbps = prefs.getInt("max_bitrate_kbps", 0),
             keepScreenOn = prefs.getBoolean("keep_screen_on", false),
-            autoPlaySimilar = prefs.getBoolean("auto_play_similar", true)
+            autoPlaySimilar = prefs.getBoolean("auto_play_similar", true),
+            language = prefs.getString("app_language", "vi") ?: "vi"
         )
     }
 

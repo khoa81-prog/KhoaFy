@@ -272,10 +272,13 @@ class PlayerStateHolder(
         controller?.repeatMode = nextMode
     }
 
-    fun playNextInQueue(client: SubsonicClient, song: Song) {
+    fun playNextInQueue(client: SubsonicClient, song: Song): Boolean {
+        if (queueSongs.any { it.id == song.id }) {
+            return false
+        }
         if (queueSongs.isEmpty() || _state.value.currentSong == null) {
             playQueue(client, listOf(song), 0)
-            return
+            return true
         }
         val insertIdx = (_state.value.currentIndex + 1).coerceIn(0, queueSongs.size)
         queueSongs.add(insertIdx, song)
@@ -284,8 +287,10 @@ class PlayerStateHolder(
             scope.launch {
                 val artBytes = client.fetchCoverArtBytes(song.coverArtId)
                 controller?.addMediaItem(insertIdx, buildMediaItem(client, song, artBytes))
+                scheduleNextTrackAudioPreload(_state.value.currentIndex)
             }
         }
+        return true
     }
 
     fun jumpToQueueIndex(index: Int) {
@@ -296,6 +301,102 @@ class PlayerStateHolder(
         } else {
             controller?.seekToDefaultPosition(index)
             controller?.play()
+        }
+    }
+
+    /**
+     * Moves a song from `fromIndex` to `toIndex` inside the queue (e.g. pulling a track up to play sooner).
+     */
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        if (fromIndex !in queueSongs.indices || toIndex !in queueSongs.indices || fromIndex == toIndex) return
+        val moved = queueSongs.removeAt(fromIndex)
+        queueSongs.add(toIndex, moved)
+
+        val curIdx = _state.value.currentIndex
+        val newCurIdx = when {
+            curIdx == fromIndex -> toIndex
+            fromIndex < curIdx && toIndex >= curIdx -> curIdx - 1
+            fromIndex > curIdx && toIndex <= curIdx -> curIdx + 1
+            else -> curIdx
+        }
+
+        _state.value = _state.value.copy(
+            queue = queueSongs.toList(),
+            currentIndex = newCurIdx
+        )
+
+        if (_state.value.activeDlnaDevice == null && castSession == null) {
+            controller?.moveMediaItem(fromIndex, toIndex)
+            activeClient?.let { client ->
+                val nextIdx = newCurIdx + 1
+                if (nextIdx in queueSongs.indices) {
+                    scheduleNextTrackAudioPreload(newCurIdx)
+                    prewarmTrack(nextIdx)
+                }
+            }
+        }
+    }
+
+    /**
+     * Removes a song at `index` from the queue and automatically fetches a replacement song
+     * to append at the bottom of the queue when possible.
+     */
+    fun removeQueueAtAndRefill(index: Int) {
+        if (index !in queueSongs.indices) return
+        val client = activeClient
+        val removed = queueSongs.removeAt(index)
+        val curIdx = _state.value.currentIndex
+
+        val isPlayingRemoved = (index == curIdx)
+        val updatedCurIdx = when {
+            queueSongs.isEmpty() -> -1
+            index < curIdx -> (curIdx - 1).coerceAtLeast(0)
+            index == curIdx -> index.coerceAtMost(queueSongs.size - 1)
+            else -> curIdx
+        }
+
+        _state.value = _state.value.copy(
+            queue = queueSongs.toList(),
+            currentIndex = updatedCurIdx,
+            currentSong = if (updatedCurIdx in queueSongs.indices) queueSongs[updatedCurIdx] else null
+        )
+
+        if (_state.value.activeDlnaDevice == null && castSession == null) {
+            val c = controller
+            if (c != null && index < c.mediaItemCount) {
+                if (isPlayingRemoved && queueSongs.isNotEmpty()) {
+                    val nextMediaItems = queueSongs.map { s ->
+                        buildMediaItem(client!!, s, client.getCachedCoverArtBytes(s.coverArtId))
+                    }
+                    c.setMediaItems(nextMediaItems, updatedCurIdx, 0L)
+                    c.prepare()
+                    if (_state.value.isPlaying) c.play()
+                } else {
+                    c.removeMediaItem(index)
+                }
+            }
+        } else if (isPlayingRemoved && client != null && updatedCurIdx in queueSongs.indices) {
+            playQueue(client, queueSongs.toList(), updatedCurIdx)
+        }
+
+        if (client != null && queueSongs.isNotEmpty()) {
+            scope.launch {
+                val existingIds = queueSongs.map { it.id }.toHashSet()
+                existingIds.add(removed.id)
+                val seed = queueSongs.getOrNull(updatedCurIdx) ?: queueSongs.last()
+                val candidates = client.getSimilarSongs(seed, 10)
+                val replacement = candidates.firstOrNull { !existingIds.contains(it.id) }
+                    ?: client.getRandomSongs(10).firstOrNull { !existingIds.contains(it.id) }
+
+                if (replacement != null) {
+                    queueSongs.add(replacement)
+                    _state.value = _state.value.copy(queue = queueSongs.toList())
+                    if (_state.value.activeDlnaDevice == null && castSession == null) {
+                        val artBytes = client.fetchCoverArtBytes(replacement.coverArtId)
+                        controller?.addMediaItem(buildMediaItem(client, replacement, artBytes))
+                    }
+                }
+            }
         }
     }
 
@@ -675,7 +776,6 @@ class PlayerStateHolder(
 
     private fun scheduleNextTrackAudioPreload(currentIndex: Int) {
         preloadJob?.cancel()
-        radioJob?.cancel()
         AudioCacheManager.cancelActivePreload()
         val client = activeClient ?: return
         val nextIndex = when {
@@ -690,7 +790,7 @@ class PlayerStateHolder(
 
         preloadJob = scope.launch {
             // Give the current song 1.5s of full bandwidth to start & buffer first
-            delay(1_500)
+            delay(3_500)
             AudioCacheManager.preloadTrack(context, url, key)
         }
     }
