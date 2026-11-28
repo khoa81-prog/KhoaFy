@@ -1,0 +1,794 @@
+package com.khoa.khoafy.player
+
+import android.content.ComponentName
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.android.gms.cast.MediaInfo
+import com.google.android.gms.cast.MediaLoadRequestData
+import com.google.android.gms.cast.MediaSeekOptions
+import com.google.android.gms.cast.MediaStatus
+import com.google.android.gms.cast.framework.CastContext
+import com.google.android.gms.cast.framework.CastSession
+import com.google.android.gms.cast.framework.SessionManagerListener
+import com.google.android.gms.common.images.WebImage
+import com.khoa.khoafy.data.AppSettings
+import com.khoa.khoafy.data.PrefsStore
+import com.khoa.khoafy.data.Song
+import com.khoa.khoafy.data.SubsonicClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.guava.await
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.google.android.gms.cast.MediaMetadata as CastMediaMetadata
+
+data class PlaybackUiState(
+    val currentSong: Song? = null,
+    val currentBitmap: Bitmap? = null,
+    val isPlaying: Boolean = false,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val queue: List<Song> = emptyList(),
+    val currentIndex: Int = -1,
+    val shuffleEnabled: Boolean = false,
+    val repeatMode: Int = Player.REPEAT_MODE_OFF,
+    val starredSongIds: Set<String> = emptySet(),
+    val recentlyPlayedLocal: List<Song> = emptyList(),
+    val settings: AppSettings = AppSettings(),
+    val sleepTimerRemainingSec: Int = 0, // 0 = off, -1 = end of current track
+    val castDeviceName: String? = null,
+    val activeDlnaDevice: DlnaDevice? = null,
+    val dlnaDevices: List<DlnaDevice> = emptyList(),
+    val isScanningDlna: Boolean = false,
+    val dlnaVolume: Int = 50
+)
+
+class PlayerStateHolder(
+    private val context: Context,
+    private val prefs: PrefsStore
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var controller: MediaController? = null
+    private var activeClient: SubsonicClient? = null
+    private var queueSongs: MutableList<Song> = mutableListOf()
+
+    private val dlnaManager = DlnaManager(context)
+    private var dlnaWasPlaying = false
+    private var dlnaAutoAdvanceLock = false
+
+    private var castContext: CastContext? = null
+    private var castSession: CastSession? = null
+    private var castAutoAdvanceLock = false
+
+    private var sleepEndTimestampMs: Long = 0L
+    private var sleepAfterCurrentTrack: Boolean = false
+    private var preloadJob: Job? = null
+
+    private val _state = MutableStateFlow(
+        PlaybackUiState(
+            recentlyPlayedLocal = prefs.loadRecentlyPlayed(),
+            settings = prefs.loadSettings()
+        )
+    )
+    val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
+
+    private val castListener = object : SessionManagerListener<CastSession> {
+        override fun onSessionStarting(session: CastSession) {}
+        override fun onSessionStarted(session: CastSession, sessionId: String) {
+            onCastConnected(session)
+        }
+        override fun onSessionStartFailed(session: CastSession, error: Int) {}
+        override fun onSessionEnding(session: CastSession) {}
+        override fun onSessionEnded(session: CastSession, error: Int) {
+            onCastDisconnected()
+        }
+        override fun onSessionResuming(session: CastSession, sessionId: String) {}
+        override fun onSessionResumed(session: CastSession, wasSuspended: Boolean) {
+            onCastConnected(session)
+        }
+        override fun onSessionResumeFailed(session: CastSession, error: Int) {}
+        override fun onSessionSuspended(session: CastSession, reason: Int) {}
+    }
+
+    init {
+        initCastSafely()
+        scope.launch {
+            connectController()
+        }
+        // Sleep timer watcher
+        scope.launch {
+            while (true) {
+                if (sleepEndTimestampMs > 0L) {
+                    val remMs = sleepEndTimestampMs - System.currentTimeMillis()
+                    if (remMs <= 0L) {
+                        sleepEndTimestampMs = 0L
+                        _state.value = _state.value.copy(sleepTimerRemainingSec = 0)
+                        pauseAll()
+                    } else {
+                        _state.value = _state.value.copy(sleepTimerRemainingSec = (remMs / 1000L).toInt().coerceAtLeast(1))
+                    }
+                }
+                delay(1000)
+            }
+        }
+        // Playback progress poller
+        scope.launch {
+            while (true) {
+                val dlnaDev = _state.value.activeDlnaDevice
+                val remote = castSession?.remoteMediaClient
+
+                if (dlnaDev != null) {
+                    val transport = dlnaManager.getTransportState(dlnaDev)
+                    val posInfo = dlnaManager.getPositionInfo(dlnaDev)
+                    val isPlayingNow = transport == "PLAYING" || transport == "TRANSITIONING"
+                    val dur = posInfo?.durationMs?.takeIf { it > 0 }
+                        ?: ((_state.value.currentSong?.durationSec ?: 0) * 1000L)
+                    val pos = posInfo?.positionMs ?: _state.value.positionMs
+
+                    _state.value = _state.value.copy(
+                        isPlaying = isPlayingNow,
+                        positionMs = pos,
+                        durationMs = dur.coerceAtLeast(0L)
+                    )
+
+                    if (transport == "PLAYING") {
+                        dlnaWasPlaying = true
+                        dlnaAutoAdvanceLock = false
+                    } else if (transport == "STOPPED" && dlnaWasPlaying && !dlnaAutoAdvanceLock) {
+                        dlnaWasPlaying = false
+                        dlnaAutoAdvanceLock = true
+                        if (sleepAfterCurrentTrack) {
+                            cancelSleepTimer()
+                        } else {
+                            next(autoAdvance = true)
+                        }
+                    }
+                    delay(1000)
+                } else if (remote != null) {
+                    val dur = remote.streamDuration.takeIf { it > 0 }
+                        ?: ((_state.value.currentSong?.durationSec ?: 0) * 1000L)
+                    val pos = remote.approximateStreamPosition.coerceAtLeast(0L)
+                    val playing = remote.isPlaying
+                    _state.value = _state.value.copy(
+                        isPlaying = playing,
+                        positionMs = pos,
+                        durationMs = dur.coerceAtLeast(0L)
+                    )
+                    val idleReason = remote.idleReason
+                    if (remote.playerState == MediaStatus.PLAYER_STATE_IDLE &&
+                        idleReason == MediaStatus.IDLE_REASON_FINISHED &&
+                        !castAutoAdvanceLock
+                    ) {
+                        castAutoAdvanceLock = true
+                        if (sleepAfterCurrentTrack) {
+                            cancelSleepTimer()
+                        } else {
+                            next(autoAdvance = true)
+                        }
+                    } else if (playing) {
+                        castAutoAdvanceLock = false
+                    }
+                    delay(500)
+                } else {
+                    val c = controller
+                    if (c != null && c.playbackState != Player.STATE_IDLE) {
+                        val dur = c.duration.takeIf { it > 0 }
+                            ?: ((_state.value.currentSong?.durationSec ?: 0) * 1000L)
+                        _state.value = _state.value.copy(
+                            isPlaying = c.isPlaying,
+                            positionMs = c.currentPosition.coerceAtLeast(0L),
+                            durationMs = dur.coerceAtLeast(0L)
+                        )
+                    }
+                    delay(450)
+                }
+            }
+        }
+    }
+
+    fun updateSettings(newSettings: AppSettings) {
+        prefs.saveSettings(newSettings)
+        _state.value = _state.value.copy(settings = newSettings)
+    }
+
+    fun clearLocalHistory() {
+        prefs.clearRecentlyPlayed()
+        _state.value = _state.value.copy(recentlyPlayedLocal = emptyList())
+    }
+
+    fun setSleepTimerMinutes(minutes: Int) {
+        sleepAfterCurrentTrack = false
+        if (minutes <= 0) {
+            sleepEndTimestampMs = 0L
+            _state.value = _state.value.copy(sleepTimerRemainingSec = 0)
+        } else {
+            sleepEndTimestampMs = System.currentTimeMillis() + minutes * 60_000L
+            _state.value = _state.value.copy(sleepTimerRemainingSec = minutes * 60)
+        }
+    }
+
+    fun setSleepAfterCurrentTrack() {
+        sleepEndTimestampMs = 0L
+        sleepAfterCurrentTrack = true
+        _state.value = _state.value.copy(sleepTimerRemainingSec = -1)
+    }
+
+    fun cancelSleepTimer() {
+        sleepEndTimestampMs = 0L
+        sleepAfterCurrentTrack = false
+        _state.value = _state.value.copy(sleepTimerRemainingSec = 0)
+    }
+
+    private fun pauseAll() {
+        val dlnaDev = _state.value.activeDlnaDevice
+        if (dlnaDev != null) {
+            scope.launch { dlnaManager.pause(dlnaDev) }
+        }
+        castSession?.remoteMediaClient?.pause()
+        controller?.pause()
+    }
+
+    fun updateStarredIds(ids: Set<String>) {
+        _state.value = _state.value.copy(starredSongIds = ids)
+    }
+
+    fun toggleStar(client: SubsonicClient, song: Song) {
+        val current = _state.value.starredSongIds
+        val wasStarred = current.contains(song.id)
+        val updated = if (wasStarred) current - song.id else current + song.id
+        _state.value = _state.value.copy(starredSongIds = updated)
+        scope.launch {
+            if (wasStarred) client.unstarSong(song.id) else client.starSong(song.id)
+        }
+    }
+
+    fun toggleShuffle() {
+        val nextVal = !_state.value.shuffleEnabled
+        _state.value = _state.value.copy(shuffleEnabled = nextVal)
+        controller?.shuffleModeEnabled = nextVal
+    }
+
+    fun cycleRepeatMode() {
+        val nextMode = when (_state.value.repeatMode) {
+            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+            else -> Player.REPEAT_MODE_OFF
+        }
+        _state.value = _state.value.copy(repeatMode = nextMode)
+        controller?.repeatMode = nextMode
+    }
+
+    fun playNextInQueue(client: SubsonicClient, song: Song) {
+        if (queueSongs.isEmpty() || _state.value.currentSong == null) {
+            playQueue(client, listOf(song), 0)
+            return
+        }
+        val insertIdx = (_state.value.currentIndex + 1).coerceIn(0, queueSongs.size)
+        queueSongs.add(insertIdx, song)
+        _state.value = _state.value.copy(queue = queueSongs.toList())
+        if (_state.value.activeDlnaDevice == null && castSession == null) {
+            scope.launch {
+                val artBytes = client.fetchCoverArtBytes(song.coverArtId)
+                controller?.addMediaItem(insertIdx, buildMediaItem(client, song, artBytes))
+            }
+        }
+    }
+
+    fun jumpToQueueIndex(index: Int) {
+        val client = activeClient ?: return
+        if (index !in queueSongs.indices) return
+        if (_state.value.activeDlnaDevice != null || castSession != null) {
+            playQueue(client, queueSongs.toList(), index)
+        } else {
+            controller?.seekToDefaultPosition(index)
+            controller?.play()
+        }
+    }
+
+    private fun recordPlayed(client: SubsonicClient, song: Song) {
+        prefs.addRecentlyPlayed(song)
+        _state.value = _state.value.copy(recentlyPlayedLocal = prefs.loadRecentlyPlayed())
+        scope.launch {
+            client.scrobble(song.id)
+        }
+    }
+
+    // --- UPnP / DLNA Public Controls (for Edifier MS50A) ---
+
+    fun scanDlnaDevices() {
+        scope.launch {
+            _state.value = _state.value.copy(isScanningDlna = true)
+            val devices = dlnaManager.discoverRenderers(2800L)
+            _state.value = _state.value.copy(
+                dlnaDevices = devices,
+                isScanningDlna = false
+            )
+        }
+    }
+
+    fun selectDlnaDevice(device: DlnaDevice) {
+        scope.launch {
+            controller?.pause()
+            try {
+                castContext?.sessionManager?.endCurrentSession(true)
+            } catch (_: Throwable) {
+            }
+
+            dlnaWasPlaying = false
+            dlnaAutoAdvanceLock = false
+            val vol = dlnaManager.getVolume(device) ?: 50
+            _state.value = _state.value.copy(
+                activeDlnaDevice = device,
+                castDeviceName = "${device.name} (DLNA)",
+                dlnaVolume = vol
+            )
+
+            val song = _state.value.currentSong
+            val client = activeClient
+            if (song != null && client != null) {
+                loadSongOnDlna(device, client, song)
+            }
+        }
+    }
+
+    fun disconnectRemotePlayback() {
+        scope.launch {
+            val prevDlna = _state.value.activeDlnaDevice
+            val lastPos = _state.value.positionMs
+            if (prevDlna != null) {
+                dlnaManager.stop(prevDlna)
+            }
+            try {
+                castContext?.sessionManager?.endCurrentSession(true)
+            } catch (_: Throwable) {
+            }
+            _state.value = _state.value.copy(
+                activeDlnaDevice = null,
+                castDeviceName = null
+            )
+
+            val idx = _state.value.currentIndex
+            val client = activeClient
+            if (client != null && idx in queueSongs.indices) {
+                playQueueLocal(client, queueSongs.toList(), idx, lastPos)
+            }
+        }
+    }
+
+    fun setDlnaVolume(volume0To100: Int) {
+        val dev = _state.value.activeDlnaDevice ?: return
+        val v = volume0To100.coerceIn(0, 100)
+        _state.value = _state.value.copy(dlnaVolume = v)
+        scope.launch {
+            dlnaManager.setVolume(dev, v)
+        }
+    }
+
+    private suspend fun loadSongOnDlna(device: DlnaDevice, client: SubsonicClient, song: Song) {
+        dlnaWasPlaying = false
+        dlnaAutoAdvanceLock = false
+        val mime = song.contentType.takeIf { it.isNotBlank() } ?: when (song.normalizedFormat) {
+            "FLAC" -> "audio/flac"
+            "MP3" -> "audio/mpeg"
+            "WAV" -> "audio/wav"
+            else -> "audio/mp4"
+        }
+        dlnaManager.playUri(
+            device = device,
+            streamUrl = client.getStreamUrl(song.id, _state.value.settings.maxBitRateKbps),
+            title = song.title,
+            artist = song.artist,
+            album = song.album.ifBlank { song.artist },
+            coverUrl = client.getCoverArtUrl(song.coverArtId, 600),
+            mimeType = mime
+        )
+    }
+
+    // --- Google Cast Helpers ---
+
+    @Suppress("DEPRECATION")
+    private fun initCastSafely() {
+        try {
+            val ctx = CastContext.getSharedInstance(context)
+            castContext = ctx
+            ctx.sessionManager.addSessionManagerListener(castListener, CastSession::class.java)
+            ctx.sessionManager.currentCastSession?.let { active ->
+                if (active.isConnected) {
+                    castSession = active
+                    _state.value = _state.value.copy(
+                        castDeviceName = active.castDevice?.friendlyName ?: "Google Cast"
+                    )
+                }
+            }
+        } catch (_: Throwable) {
+            castContext = null
+        }
+    }
+
+    private fun onCastConnected(session: CastSession) {
+        val prevDlna = _state.value.activeDlnaDevice
+        if (prevDlna != null) {
+            scope.launch { dlnaManager.stop(prevDlna) }
+        }
+        castSession = session
+        val name = session.castDevice?.friendlyName ?: "Google Cast"
+        _state.value = _state.value.copy(
+            activeDlnaDevice = null,
+            castDeviceName = name
+        )
+
+        val localPos = controller?.currentPosition?.coerceAtLeast(0L) ?: _state.value.positionMs
+        controller?.pause()
+
+        val currentSong = _state.value.currentSong
+        val client = activeClient
+        if (currentSong != null && client != null) {
+            loadSongOnCast(client, currentSong, localPos)
+        }
+    }
+
+    private fun onCastDisconnected() {
+        val lastPos = castSession?.remoteMediaClient?.approximateStreamPosition?.coerceAtLeast(0L)
+            ?: _state.value.positionMs
+        castSession = null
+        if (_state.value.activeDlnaDevice == null) {
+            _state.value = _state.value.copy(castDeviceName = null)
+            val idx = _state.value.currentIndex
+            val client = activeClient
+            if (client != null && idx in queueSongs.indices) {
+                playQueueLocal(client, queueSongs.toList(), idx, startPosMs = lastPos)
+            }
+        }
+    }
+
+    private fun loadSongOnCast(client: SubsonicClient, song: Song, startPosMs: Long = 0L) {
+        val remote = castSession?.remoteMediaClient ?: return
+        val metadata = CastMediaMetadata(CastMediaMetadata.MEDIA_TYPE_MUSIC_TRACK).apply {
+            putString(CastMediaMetadata.KEY_TITLE, song.title)
+            putString(CastMediaMetadata.KEY_ARTIST, song.artist)
+            putString(CastMediaMetadata.KEY_ALBUM_TITLE, song.album.ifBlank { song.artist })
+            client.getCoverArtUrl(song.coverArtId, 600)?.let { url ->
+                addImage(WebImage(Uri.parse(url)))
+            }
+        }
+        val mime = song.contentType.takeIf { it.isNotBlank() } ?: "audio/mp4"
+        val mediaInfo = MediaInfo.Builder(client.getStreamUrl(song.id, _state.value.settings.maxBitRateKbps))
+            .setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)
+            .setContentType(mime)
+            .setMetadata(metadata)
+            .build()
+
+        val loadReq = MediaLoadRequestData.Builder()
+            .setMediaInfo(mediaInfo)
+            .setAutoplay(true)
+            .setCurrentTime(startPosMs)
+            .build()
+
+        castAutoAdvanceLock = false
+        remote.load(loadReq)
+    }
+
+    // --- Local Media3 Playback (Synchronous Bitmap Embedding for DUDU Launcher) ---
+
+    private suspend fun connectController() {
+        if (controller != null) return
+        val token = SessionToken(context, ComponentName(context, KhoaFyPlaybackService::class.java))
+        val c = MediaController.Builder(context, token).buildAsync().await()
+        c.shuffleModeEnabled = _state.value.shuffleEnabled
+        c.repeatMode = _state.value.repeatMode
+        c.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (castSession == null && _state.value.activeDlnaDevice == null) {
+                    _state.value = _state.value.copy(isPlaying = isPlaying)
+                }
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (castSession != null || _state.value.activeDlnaDevice != null) return
+                if (sleepAfterCurrentTrack && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                    c.pause()
+                    cancelSleepTimer()
+                    return
+                }
+                val idx = c.currentMediaItemIndex
+                val song = queueSongs.getOrNull(idx)
+                if (song != null) {
+                    _state.value = _state.value.copy(
+                        currentSong = song,
+                        currentIndex = idx
+                    )
+                    activeClient?.let { recordPlayed(it, song) }
+                    scope.launch { refreshBitmapAndPrewarm(idx) }
+                    scheduleNextTrackAudioPreload(idx)
+                }
+            }
+        })
+        controller = c
+    }
+
+    fun playQueue(client: SubsonicClient, songs: List<Song>, startIndex: Int) {
+        activeClient = client
+        queueSongs = songs.toMutableList()
+        val targetSong = songs.getOrNull(startIndex) ?: return
+        recordPlayed(client, targetSong)
+
+        val dlnaDev = _state.value.activeDlnaDevice
+        if (dlnaDev != null) {
+            scope.launch {
+                val artBytes = client.fetchCoverArtBytes(targetSong.coverArtId)
+                val bmp = artBytes?.let {
+                    withContext(Dispatchers.Default) {
+                        BitmapFactory.decodeByteArray(it, 0, it.size)
+                    }
+                }
+                _state.value = _state.value.copy(
+                    currentSong = targetSong,
+                    currentBitmap = bmp,
+                    queue = songs,
+                    currentIndex = startIndex,
+                    positionMs = 0L,
+                    durationMs = targetSong.durationSec * 1000L
+                )
+                loadSongOnDlna(dlnaDev, client, targetSong)
+            }
+            return
+        }
+
+        if (castSession != null) {
+            scope.launch {
+                val artBytes = client.fetchCoverArtBytes(targetSong.coverArtId)
+                val bmp = artBytes?.let {
+                    withContext(Dispatchers.Default) {
+                        BitmapFactory.decodeByteArray(it, 0, it.size)
+                    }
+                }
+                _state.value = _state.value.copy(
+                    currentSong = targetSong,
+                    currentBitmap = bmp,
+                    queue = songs,
+                    currentIndex = startIndex,
+                    positionMs = 0L,
+                    durationMs = targetSong.durationSec * 1000L
+                )
+                loadSongOnCast(client, targetSong, 0L)
+            }
+            return
+        }
+
+        playQueueLocal(client, songs, startIndex, 0L)
+    }
+
+    private fun playQueueLocal(client: SubsonicClient, songs: List<Song>, startIndex: Int, startPosMs: Long) {
+        val targetSong = songs.getOrNull(startIndex) ?: return
+        scope.launch {
+            connectController()
+            val c = controller ?: return@launch
+
+            // Instant 0ms RAM lookup — NEVER block playback start waiting for cover art download!
+            val cachedBytes = client.getCachedCoverArtBytes(targetSong.coverArtId)
+            val cachedBmp = cachedBytes?.let {
+                withContext(Dispatchers.Default) {
+                    BitmapFactory.decodeByteArray(it, 0, it.size)
+                }
+            }
+
+            val mediaItems = songs.mapIndexed { idx, song ->
+                val bytesForThis = if (idx == startIndex) cachedBytes else client.getCachedCoverArtBytes(song.coverArtId)
+                buildMediaItem(client, song, bytesForThis)
+            }
+
+            _state.value = _state.value.copy(
+                currentSong = targetSong,
+                currentBitmap = cachedBmp,
+                queue = songs,
+                currentIndex = startIndex,
+                positionMs = startPosMs,
+                durationMs = targetSong.durationSec * 1000L
+            )
+
+            // Start playback IMMEDIATELY
+            c.setMediaItems(mediaItems, startIndex, startPosMs)
+            c.prepare()
+            c.play()
+
+            // Fetch cover art asynchronously for Spotify gradient + DUDU Launcher
+            if (cachedBytes == null) {
+                launch { refreshBitmapAndPrewarm(startIndex) }
+            } else {
+                prewarmTrack(startIndex + 1)
+            }
+
+            // Pre-cache the next track's audio to disk while this track plays (Tempus-style)
+            scheduleNextTrackAudioPreload(startIndex)
+        }
+    }
+
+    private fun scheduleNextTrackAudioPreload(currentIndex: Int) {
+        preloadJob?.cancel()
+        AudioCacheManager.cancelActivePreload()
+        val client = activeClient ?: return
+        val nextIndex = when {
+            currentIndex + 1 in queueSongs.indices -> currentIndex + 1
+            _state.value.repeatMode == Player.REPEAT_MODE_ALL && queueSongs.isNotEmpty() -> 0
+            else -> return
+        }
+        val nextSong = queueSongs.getOrNull(nextIndex) ?: return
+        val bitrate = _state.value.settings.maxBitRateKbps
+        val url = client.getStreamUrl(nextSong.id, bitrate)
+        val key = AudioCacheManager.cacheKey(nextSong.id, bitrate)
+
+        preloadJob = scope.launch {
+            // Give the current song 1.5s of full bandwidth to start & buffer first
+            delay(1_500)
+            AudioCacheManager.preloadTrack(context, url, key)
+        }
+    }
+
+    private suspend fun refreshBitmapAndPrewarm(index: Int) {
+        val client = activeClient ?: return
+        val c = controller ?: return
+        val song = queueSongs.getOrNull(index) ?: return
+
+        val artBytes = client.fetchCoverArtBytes(song.coverArtId)
+        val bmp = artBytes?.let {
+            withContext(Dispatchers.Default) {
+                BitmapFactory.decodeByteArray(it, 0, it.size)
+            }
+        }
+        _state.value = _state.value.copy(currentBitmap = bmp)
+
+        if (artBytes != null && index in 0 until c.mediaItemCount) {
+            val currentItem = c.getMediaItemAt(index)
+            if (currentItem.mediaMetadata.artworkData == null) {
+                c.replaceMediaItem(index, buildMediaItem(client, song, artBytes))
+            }
+        }
+
+        prewarmTrack(index + 1)
+    }
+
+    private fun prewarmTrack(nextIndex: Int) {
+        val client = activeClient ?: return
+        val c = controller ?: return
+        val nextSong = queueSongs.getOrNull(nextIndex) ?: return
+        scope.launch {
+            val bytes = client.fetchCoverArtBytes(nextSong.coverArtId) ?: return@launch
+            if (nextIndex in 0 until c.mediaItemCount) {
+                val existing = c.getMediaItemAt(nextIndex)
+                if (existing.mediaMetadata.artworkData == null) {
+                    c.replaceMediaItem(nextIndex, buildMediaItem(client, nextSong, bytes))
+                }
+            }
+        }
+    }
+
+    private fun buildMediaItem(client: SubsonicClient, song: Song, artBytes: ByteArray?): MediaItem {
+        val metaBuilder = MediaMetadata.Builder()
+            .setTitle(song.title)
+            .setArtist(song.artist)
+            .setAlbumTitle(song.album.ifBlank { song.artist })
+
+        val artUrl = client.getCoverArtUrl(song.coverArtId, 600)
+        if (artUrl != null) {
+            metaBuilder.setArtworkUri(Uri.parse(artUrl))
+        }
+        if (artBytes != null && artBytes.isNotEmpty()) {
+            metaBuilder.setArtworkData(artBytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+        }
+
+        val bitrate = _state.value.settings.maxBitRateKbps
+        return MediaItem.Builder()
+            .setMediaId(song.id)
+            .setUri(client.getStreamUrl(song.id, bitrate))
+            .setCustomCacheKey(AudioCacheManager.cacheKey(song.id, bitrate))
+            .setMediaMetadata(metaBuilder.build())
+            .build()
+    }
+
+    fun togglePlayPause() {
+        val dlnaDev = _state.value.activeDlnaDevice
+        if (dlnaDev != null) {
+            scope.launch {
+                if (_state.value.isPlaying) {
+                    dlnaManager.pause(dlnaDev)
+                } else {
+                    dlnaManager.play(dlnaDev)
+                }
+            }
+            return
+        }
+        val remote = castSession?.remoteMediaClient
+        if (remote != null) {
+            if (remote.isPlaying) remote.pause() else remote.play()
+            return
+        }
+        val c = controller ?: return
+        if (c.isPlaying) c.pause() else c.play()
+    }
+
+    fun seekTo(ms: Long) {
+        val target = ms.coerceAtLeast(0L)
+        val dlnaDev = _state.value.activeDlnaDevice
+        if (dlnaDev != null) {
+            _state.value = _state.value.copy(positionMs = target)
+            scope.launch { dlnaManager.seek(dlnaDev, target) }
+            return
+        }
+        val remote = castSession?.remoteMediaClient
+        if (remote != null) {
+            remote.seek(MediaSeekOptions.Builder().setPosition(target).build())
+            _state.value = _state.value.copy(positionMs = target)
+            return
+        }
+        controller?.seekTo(target)
+        _state.value = _state.value.copy(positionMs = target)
+    }
+
+    fun next(autoAdvance: Boolean = false) {
+        if (_state.value.activeDlnaDevice != null || castSession != null) {
+            val client = activeClient ?: return
+            if (queueSongs.isEmpty()) return
+            val curIdx = _state.value.currentIndex
+            val nextIdx = when {
+                autoAdvance && _state.value.repeatMode == Player.REPEAT_MODE_ONE -> curIdx
+                _state.value.shuffleEnabled && queueSongs.size > 1 -> {
+                    (queueSongs.indices - curIdx).random()
+                }
+                curIdx + 1 < queueSongs.size -> curIdx + 1
+                _state.value.repeatMode == Player.REPEAT_MODE_ALL -> 0
+                else -> return
+            }
+            playQueue(client, queueSongs.toList(), nextIdx)
+            return
+        }
+        val c = controller ?: return
+        if (c.hasNextMediaItem()) c.seekToNextMediaItem()
+    }
+
+    fun previous() {
+        if (_state.value.activeDlnaDevice != null || castSession != null) {
+            val client = activeClient ?: return
+            val curPos = _state.value.positionMs
+            val prevIdx = _state.value.currentIndex - 1
+            if (curPos > 3000L) {
+                seekTo(0L)
+            } else if (prevIdx in queueSongs.indices) {
+                playQueue(client, queueSongs.toList(), prevIdx)
+            } else {
+                seekTo(0L)
+            }
+            return
+        }
+        val c = controller ?: return
+        if (c.currentPosition > 3000L) {
+            c.seekTo(0L)
+        } else if (c.hasPreviousMediaItem()) {
+            c.seekToPreviousMediaItem()
+        } else {
+            c.seekTo(0L)
+        }
+    }
+
+    fun release() {
+        try {
+            castContext?.sessionManager?.removeSessionManagerListener(castListener, CastSession::class.java)
+        } catch (_: Throwable) {}
+        preloadJob?.cancel()
+        AudioCacheManager.cancelActivePreload()
+        controller?.release()
+        controller = null
+    }
+}

@@ -1,0 +1,418 @@
+package com.khoa.khoafy.data
+
+import android.util.LruCache
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.MessageDigest
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+
+class SubsonicClient(val config: ServerConfig) {
+
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .build()
+
+    // Stable salt/token per session so cover art URLs stay identical (ZERO flickering!)
+    private val sessionSalt = UUID.randomUUID().toString().replace("-", "").take(10)
+    private val sessionToken = md5(config.password + sessionSalt)
+
+    // RAM cache for synchronous MediaSession Bitmap embedding (DUDU Launcher fix)
+    private val artCache = object : LruCache<String, ByteArray>(25 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: ByteArray): Int = value.size
+    }
+
+    fun clearArtCache() {
+        artCache.evictAll()
+    }
+
+    fun getCachedCoverArtBytes(coverArtId: String?): ByteArray? {
+        if (coverArtId.isNullOrBlank()) return null
+        return artCache.get(coverArtId)
+    }
+
+    private fun md5(input: String): String {
+        val digest = MessageDigest.getInstance("MD5").digest(input.toByteArray())
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun buildUrl(endpoint: String, extraParams: Map<String, String> = emptyMap()): String {
+        val base = config.url.trimEnd('/')
+        val builder = "$base/rest/$endpoint".toHttpUrlOrNull()?.newBuilder()
+            ?: throw IllegalArgumentException("URL không hợp lệ: $base")
+        builder.addQueryParameter("u", config.username)
+        builder.addQueryParameter("t", sessionToken)
+        builder.addQueryParameter("s", sessionSalt)
+        builder.addQueryParameter("v", "1.16.1")
+        builder.addQueryParameter("c", "KhoaFy")
+        builder.addQueryParameter("f", "json")
+        extraParams.forEach { (k, v) -> builder.addQueryParameter(k, v) }
+        return builder.build().toString()
+    }
+
+    fun getStreamUrl(songId: String, maxBitRateKbps: Int = 0): String {
+        val params = mutableMapOf("id" to songId)
+        if (maxBitRateKbps > 0) {
+            params["maxBitRate"] = maxBitRateKbps.toString()
+        }
+        return buildUrl("stream.view", params)
+    }
+
+    fun getCoverArtUrl(coverArtId: String?, size: Int = 600): String? {
+        if (coverArtId.isNullOrBlank()) return null
+        return buildUrl("getCoverArt.view", mapOf("id" to coverArtId, "size" to size.toString()))
+    }
+
+    suspend fun fetchCoverArtBytes(coverArtId: String?): ByteArray? = withContext(Dispatchers.IO) {
+        if (coverArtId.isNullOrBlank()) return@withContext null
+        artCache.get(coverArtId)?.let { return@withContext it }
+        try {
+            val url = getCoverArtUrl(coverArtId, 600) ?: return@withContext null
+            val req = Request.Builder().url(url).build()
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext null
+                val bytes = resp.body?.bytes()
+                if (bytes != null && bytes.isNotEmpty()) {
+                    artCache.put(coverArtId, bytes)
+                }
+                bytes
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private suspend fun getJson(endpoint: String, params: Map<String, String> = emptyMap()): JSONObject =
+        withContext(Dispatchers.IO) {
+            val url = buildUrl(endpoint, params)
+            val req = Request.Builder().url(url).build()
+            http.newCall(req).execute().use { resp ->
+                val body = resp.body?.string() ?: throw Exception("Phản hồi rỗng từ máy chủ")
+                if (!resp.isSuccessful) throw Exception("HTTP ${resp.code}")
+                val root = JSONObject(body)
+                val sub = root.optJSONObject("subsonic-response")
+                    ?: throw Exception("Không phải máy chủ Subsonic hợp lệ")
+                if (sub.optString("status") != "ok") {
+                    val err = sub.optJSONObject("error")?.optString("message") ?: "Lỗi xác thực"
+                    throw Exception(err)
+                }
+                sub
+            }
+        }
+
+    suspend fun ping(): Result<Unit> = runCatching {
+        getJson("ping.view")
+    }
+
+    suspend fun getMusicFolders(): List<Pair<String, String>> = runCatching {
+        val sub = getJson("getMusicFolders.view")
+        val arr = sub.optJSONObject("musicFolders")?.optJSONArray("musicFolder") ?: return@runCatching emptyList()
+        buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optString("id")
+                val name = o.optString("name", "")
+                if (id.isNotBlank()) add(id to name)
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    suspend fun getRandomSongs(size: Int = 25, musicFolderId: String? = null): List<Song> = runCatching {
+        val params = mutableMapOf("size" to size.toString())
+        if (!musicFolderId.isNullOrBlank()) {
+            params["musicFolderId"] = musicFolderId
+        }
+        val sub = getJson("getRandomSongs.view", params)
+        val arr = sub.optJSONObject("randomSongs")?.optJSONArray("song")
+        parseSongs(arr)
+    }.getOrDefault(emptyList())
+
+    // Strictly fetch self-hosted Lossless songs from HDD (NEVER mix YouTube Music M4A tracks!)
+    suspend fun getRandomSelfHostedLosslessSongs(size: Int = 25): List<Song> = runCatching {
+        val collected = LinkedHashMap<String, Song>()
+
+        // 1. Check dedicated local music folders first if Mirasonic exposes multiple folders
+        val folders = getMusicFolders()
+        val localFolders = folders.filter { (_, name) ->
+            val low = name.lowercase()
+            !low.contains("youtube") && !low.contains("ytm") && !low.contains("online")
+        }
+        for ((folderId, _) in localFolders.take(3)) {
+            val songs = getRandomSongs(250, musicFolderId = folderId)
+            songs.filter { it.isLossless }.forEach { collected[it.id] = it }
+            if (collected.size >= size) break
+        }
+
+        // 2. Query large random pool without folder filter and keep ONLY strictly lossless tracks
+        if (collected.size < size) {
+            val pool = getRandomSongs(350)
+            pool.filter { it.isLossless }.forEach { collected[it.id] = it }
+        }
+
+        // 3. If still not enough lossless tracks, sample random albums from library in parallel
+        if (collected.size < size) {
+            val randomAlbums = getAlbumList("random", 30)
+            val albumSongs = coroutineScope {
+                randomAlbums.take(12).map { al ->
+                    async { getAlbumSongs(al.id) }
+                }.awaitAll().flatten()
+            }
+            albumSongs.filter { it.isLossless }.forEach { collected[it.id] = it }
+        }
+
+        // 4. Final fallback: scan newest & alphabetical albums for lossless tracks
+        if (collected.size < 8) {
+            val moreAlbums = (getAlbumList("alphabeticalByName", 25) + getAlbumList("newest", 20))
+                .distinctBy { it.id }
+                .shuffled()
+            val albumSongs = coroutineScope {
+                moreAlbums.take(10).map { al ->
+                    async { getAlbumSongs(al.id) }
+                }.awaitAll().flatten()
+            }
+            albumSongs.filter { it.isLossless }.forEach { collected[it.id] = it }
+        }
+
+        collected.values.toList().shuffled().take(size)
+    }.getOrDefault(emptyList())
+
+    suspend fun getAlbumList(type: String, size: Int = 15): List<AlbumItem> = runCatching {
+        val sub = getJson("getAlbumList2.view", mapOf("type" to type, "size" to size.toString()))
+        val arr = sub.optJSONObject("albumList2")?.optJSONArray("album")
+        parseAlbums(arr)
+    }.getOrDefault(emptyList())
+
+    suspend fun getAlbumSongs(albumId: String): List<Song> = runCatching {
+        val sub = getJson("getAlbum.view", mapOf("id" to albumId))
+        val arr = sub.optJSONObject("album")?.optJSONArray("song")
+        parseSongs(arr)
+    }.getOrDefault(emptyList())
+
+    suspend fun getPlaylists(): List<PlaylistItem> = runCatching {
+        val sub = getJson("getPlaylists.view")
+        val arr = sub.optJSONObject("playlists")?.optJSONArray("playlist") ?: return@runCatching emptyList()
+        buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                add(
+                    PlaylistItem(
+                        id = o.optString("id"),
+                        name = o.optString("name", "Playlist"),
+                        songCount = o.optInt("songCount", 0),
+                        coverArtId = o.optString("coverArt").takeIf { it.isNotBlank() }
+                    )
+                )
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    suspend fun getPlaylistSongs(playlistId: String): List<Song> = runCatching {
+        val sub = getJson("getPlaylist.view", mapOf("id" to playlistId))
+        val arr = sub.optJSONObject("playlist")?.optJSONArray("entry")
+        parseSongs(arr)
+    }.getOrDefault(emptyList())
+
+    suspend fun getStarred2(): StarredData = runCatching {
+        val sub = getJson("getStarred2.view")
+        val starred = sub.optJSONObject("starred2") ?: return@runCatching StarredData()
+        StarredData(
+            songs = parseSongs(starred.optJSONArray("song")),
+            albums = parseAlbums(starred.optJSONArray("album")),
+            artists = parseArtists(starred.optJSONArray("artist"))
+        )
+    }.getOrDefault(StarredData())
+
+    suspend fun getArtists(): List<ArtistItem> = runCatching {
+        val sub = getJson("getArtists.view")
+        val indexes = sub.optJSONObject("artists")?.optJSONArray("index") ?: return@runCatching emptyList()
+        buildList {
+            for (i in 0 until indexes.length()) {
+                val idxObj = indexes.optJSONObject(i) ?: continue
+                addAll(parseArtists(idxObj.optJSONArray("artist")))
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    suspend fun getArtistSongs(artistId: String, artistName: String): List<Song> = runCatching {
+        val sub = getJson("getArtist.view", mapOf("id" to artistId))
+        val albums = parseAlbums(sub.optJSONObject("artist")?.optJSONArray("album"))
+        val collected = mutableListOf<Song>()
+        for (al in albums.take(6)) {
+            collected.addAll(getAlbumSongs(al.id))
+        }
+        if (collected.isEmpty() && artistName.isNotBlank()) {
+            searchOnline(artistName)
+        } else {
+            collected
+        }
+    }.getOrDefault(emptyList())
+
+    suspend fun getLyrics(song: Song): List<LyricLine> {
+        val openLyrics: List<LyricLine> = runCatching {
+            val sub = getJson("getLyricsBySongId.view", mapOf("id" to song.id))
+            val list = sub.optJSONObject("lyricsList")?.optJSONArray("structuredLyrics")
+            if (list != null && list.length() > 0) {
+                val first = list.optJSONObject(0)
+                val synced = first?.optBoolean("synced", false) == true
+                val linesArr = first?.optJSONArray("line")
+                if (linesArr != null && linesArr.length() > 0) {
+                    return@runCatching buildList {
+                        for (i in 0 until linesArr.length()) {
+                            val l = linesArr.optJSONObject(i) ?: continue
+                            val txt = l.optString("value", "").trim()
+                            if (txt.isBlank()) continue
+                            val start = if (synced && l.has("start")) l.optLong("start") else null
+                            add(LyricLine(start, txt))
+                        }
+                    }
+                }
+            }
+            emptyList<LyricLine>()
+        }.getOrDefault(emptyList())
+
+        if (openLyrics.isNotEmpty()) return openLyrics
+
+        return runCatching {
+            val sub = getJson(
+                "getLyrics.view",
+                mapOf("artist" to song.artist, "title" to song.title)
+            )
+            val raw = sub.optJSONObject("lyrics")?.optString("value", "") ?: ""
+            parsePlainOrLrcLyrics(raw)
+        }.getOrDefault(emptyList())
+    }
+
+    private fun parsePlainOrLrcLyrics(raw: String): List<LyricLine> {
+        if (raw.isBlank()) return emptyList()
+        return raw.lines().mapNotNull { line ->
+            val trimmed = line.trim()
+            if (trimmed.isEmpty()) return@mapNotNull null
+            if (trimmed.startsWith("[")) {
+                val closeIdx = trimmed.indexOf(']')
+                if (closeIdx > 1) {
+                    val timeTag = trimmed.substring(1, closeIdx)
+                    val text = trimmed.substring(closeIdx + 1).trim()
+                    val colonIdx = timeTag.indexOf(':')
+                    if (colonIdx > 0) {
+                        val min = timeTag.substring(0, colonIdx).toLongOrNull()
+                        val secPart = timeTag.substring(colonIdx + 1)
+                        val dotIdx = secPart.indexOf('.')
+                        val sec = (if (dotIdx >= 0) secPart.substring(0, dotIdx) else secPart).toLongOrNull()
+                        val ms = if (dotIdx >= 0) {
+                            secPart.substring(dotIdx + 1).padEnd(3, '0').take(3).toLongOrNull() ?: 0L
+                        } else 0L
+                        if (min != null && sec != null) {
+                            return@mapNotNull if (text.isBlank()) null else LyricLine((min * 60 + sec) * 1000L + ms, text)
+                        }
+                    }
+                }
+            }
+            LyricLine(null, trimmed)
+        }
+    }
+
+    suspend fun starSong(songId: String): Boolean = runCatching {
+        getJson("star.view", mapOf("id" to songId))
+        true
+    }.getOrDefault(false)
+
+    suspend fun unstarSong(songId: String): Boolean = runCatching {
+        getJson("unstar.view", mapOf("id" to songId))
+        true
+    }.getOrDefault(false)
+
+    suspend fun scrobble(songId: String) {
+        runCatching {
+            getJson("scrobble.view", mapOf("id" to songId, "submission" to "true"))
+        }
+    }
+
+    suspend fun searchOnline(query: String): List<Song> = runCatching {
+        val sub = getJson(
+            "search3.view",
+            mapOf(
+                "query" to query,
+                "songCount" to "35",
+                "albumCount" to "0",
+                "artistCount" to "0"
+            )
+        )
+        val arr = sub.optJSONObject("searchResult3")?.optJSONArray("song")
+        parseSongs(arr)
+    }.getOrDefault(emptyList())
+
+    private fun parseSongs(arr: JSONArray?): List<Song> {
+        if (arr == null) return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optString("id")
+                if (id.isBlank()) continue
+                add(
+                    Song(
+                        id = id,
+                        title = o.optString("title", "Không tên"),
+                        artist = o.optString("artist", "Nghệ sĩ không rõ"),
+                        album = o.optString("album", ""),
+                        coverArtId = o.optString("coverArt").takeIf { it.isNotBlank() } ?: id,
+                        durationSec = o.optInt("duration", 0),
+                        suffix = o.optString("suffix", ""),
+                        bitRate = o.optInt("bitRate", 0),
+                        samplingRate = o.optInt("samplingRate", 0),
+                        bitDepth = o.optInt("bitDepth", 0),
+                        contentType = o.optString("contentType", ""),
+                        path = o.optString("path", "")
+                    )
+                )
+            }
+        }
+    }
+
+    private fun parseAlbums(arr: JSONArray?): List<AlbumItem> {
+        if (arr == null) return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optString("id")
+                if (id.isBlank()) continue
+                add(
+                    AlbumItem(
+                        id = id,
+                        name = o.optString("name", "Album"),
+                        artist = o.optString("artist", ""),
+                        coverArtId = o.optString("coverArt").takeIf { it.isNotBlank() },
+                        songCount = o.optInt("songCount", 0)
+                    )
+                )
+            }
+        }
+    }
+
+    private fun parseArtists(arr: JSONArray?): List<ArtistItem> {
+        if (arr == null) return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optString("id")
+                if (id.isBlank()) continue
+                add(
+                    ArtistItem(
+                        id = id,
+                        name = o.optString("name", "Nghệ sĩ"),
+                        albumCount = o.optInt("albumCount", 0),
+                        coverArtId = o.optString("coverArt").takeIf { it.isNotBlank() }
+                    )
+                )
+            }
+        }
+    }
+}
