@@ -1629,7 +1629,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.3.4", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.3.5", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -2130,6 +2130,21 @@ private fun MainShell(
                     )
                 )
             }
+
+            // If this account has no local history on this device yet, pull tracks from server's recent albums
+            if (player.state.value.recentlyPlayedLocal.isEmpty() && resolvedRecent.isNotEmpty()) {
+                val seeded = mutableListOf<Song>()
+                for (al in resolvedRecent.take(4)) {
+                    val albumTracks = client.getAlbumSongs(al.id)
+                    if (albumTracks.isNotEmpty()) {
+                        seeded.addAll(albumTracks.take(4))
+                    }
+                    if (seeded.size >= 15) break
+                }
+                if (seeded.isNotEmpty()) {
+                    player.seedRecentFromServerIfEmpty(seeded)
+                }
+            }
         }
     }
 
@@ -2140,6 +2155,7 @@ private fun MainShell(
     }
 
     LaunchedEffect(client) {
+        player.reloadForActiveAccount()
         if (starredData.songs.isNotEmpty()) {
             player.updateStarredIds(starredData.songs.map { it.id }.toSet())
         }
@@ -3234,26 +3250,102 @@ private fun HomeTab(
 
                 HomeSectionIds.FAVORITE_SONGS -> {
                     if ((selectedFilter == HomeFilter.ALL || selectedFilter == HomeFilter.FAVORITES) && starredData.songs.isNotEmpty()) {
-                        item(key = "sec_fav_header") {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                SectionHeader(str.favoriteSongs)
-                                TextButton(onClick = onOpenLikedSongs) {
-                                    Text(str.seeAll, color = SpotifyTextSecondary, fontSize = 12.sp)
+                        item(key = "sec_fav_pager") {
+                            val favPool = remember(starredData.songs) { starredData.songs.take(20) }
+                            val favColumns = remember(favPool) { favPool.chunked(4) }
+                            val colWidth = if (isWideHome) {
+                                360.dp
+                            } else {
+                                (homeCfg.screenWidthDp.dp - 56.dp).coerceAtLeast(270.dp)
+                            }
+
+                            Column {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    SectionHeader(str.favoriteSongs)
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(18.dp))
+                                            .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(18.dp))
+                                            .clickable { onOpenLikedSongs() }
+                                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                                    ) {
+                                        Text(
+                                            str.seeAll,
+                                            color = SpotifyTextPrimary,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(14.dp))
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                    itemsIndexed(favColumns, key = { colIdx, _ -> "fav_col_$colIdx" }) { colIdx, colSongs ->
+                                        Column(
+                                            modifier = Modifier.width(colWidth),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            colSongs.forEachIndexed { rowIdx, song ->
+                                                val globalIdx = colIdx * 4 + rowIdx
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .clickable { onPlaySong(starredData.songs, globalIdx) }
+                                                        .padding(vertical = 4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    CoverArtBox(
+                                                        url = client.getCoverArtUrl(song.coverArtId, 200),
+                                                        contentDescription = song.title,
+                                                        modifier = Modifier
+                                                            .size(54.dp)
+                                                            .clip(RoundedCornerShape(6.dp))
+                                                    )
+                                                    Spacer(Modifier.width(12.dp))
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            song.title,
+                                                            color = if (song.id == currentSongId) SpotifyGreen else SpotifyTextPrimary,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            fontSize = 15.sp,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Spacer(Modifier.height(2.dp))
+                                                        val subLine = if (song.durationSec > 0) {
+                                                            "${song.artist} • ${formatTime(song.durationSec * 1000L)}"
+                                                        } else {
+                                                            song.artist
+                                                        }
+                                                        Text(
+                                                            subLine,
+                                                            color = SpotifyTextSecondary,
+                                                            fontSize = 13.sp,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                    IconButton(
+                                                        onClick = { onPlayNext(song) },
+                                                        modifier = Modifier.size(36.dp)
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Rounded.PlaylistAdd,
+                                                            contentDescription = "Add to Queue",
+                                                            tint = SpotifyTextSecondary,
+                                                            modifier = Modifier.size(22.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
-                        }
-                        itemsIndexed(starredData.songs.take(6)) { idx, song ->
-                            SongRowItem(
-                                song = song,
-                                coverUrl = client.getCoverArtUrl(song.coverArtId, 200),
-                                isPlayingThis = song.id == currentSongId,
-                                onClick = { onPlaySong(starredData.songs, idx) },
-                                onPlayNext = { onPlayNext(song) }
-                            )
                         }
                     }
                 }
@@ -3542,7 +3634,7 @@ private fun SearchTab(
     val str = LocalStrings.current
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Song>>(emptyList()) }
-    var history by remember { mutableStateOf(prefs.loadSearchHistory()) }
+    var history by remember(client.config.username) { mutableStateOf(prefs.loadSearchHistory()) }
     var searching by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 

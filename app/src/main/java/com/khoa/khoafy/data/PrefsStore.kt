@@ -29,6 +29,15 @@ class PrefsStore(context: Context) {
         prefs.edit().remove("url").remove("username").remove("password").apply()
     }
 
+    fun currentUserKey(): String {
+        val url = (prefs.getString("url", "") ?: "").trim().trimEnd('/').lowercase()
+        val user = (prefs.getString("username", "") ?: "").trim().lowercase()
+        if (url.isBlank() || user.isBlank()) return "default"
+        val safeUser = user.replace(Regex("[^a-z0-9._-]"), "_")
+        val urlHash = (url.hashCode().toLong() and 0xFFFFFFFFL).toString(16)
+        return "${urlHash}_${safeUser}"
+    }
+
     fun saveSettings(settings: AppSettings) {
         prefs.edit()
             .putInt("max_bitrate_kbps", settings.maxBitRateKbps)
@@ -37,7 +46,7 @@ class PrefsStore(context: Context) {
             .putString("app_language", settings.language)
             .putString("home_section_order", settings.homeSectionOrder.joinToString(","))
             .putStringSet("hidden_home_sections", settings.hiddenHomeSections)
-            .putStringSet("hidden_playlist_ids", settings.hiddenPlaylistIds)
+            .putStringSet("hidden_playlist_ids_${currentUserKey()}", settings.hiddenPlaylistIds)
             .putBoolean("volume_normalization", settings.volumeNormalization)
             .putBoolean("eq_enabled", settings.eqEnabled)
             .putString("eq_preset", settings.eqPreset)
@@ -56,7 +65,7 @@ class PrefsStore(context: Context) {
             HomeSectionIds.DEFAULT_ORDER
         }
         val hidden = prefs.getStringSet("hidden_home_sections", emptySet())?.toSet() ?: emptySet()
-        val hiddenPl = prefs.getStringSet("hidden_playlist_ids", emptySet())?.toSet() ?: emptySet()
+        val hiddenPl = prefs.getStringSet("hidden_playlist_ids_${currentUserKey()}", emptySet())?.toSet() ?: emptySet()
         val bandsRaw = prefs.getString("eq_bands_db", null)
         val parsedBands = bandsRaw?.split(",")?.mapNotNull { it.toIntOrNull()?.coerceIn(-12, 12) }
             ?.takeIf { it.size == 5 } ?: listOf(0, 0, 0, 0, 0)
@@ -76,74 +85,41 @@ class PrefsStore(context: Context) {
         )
     }
 
+    private fun recentlyPlayedKey(): String = "recently_played_songs_${currentUserKey()}"
+
+    private fun saveRecentlyPlayedList(list: List<Song>) {
+        val arr = encodeSongs(list.take(25))
+        prefs.edit().putString(recentlyPlayedKey(), arr.toString()).apply()
+    }
+
     fun addRecentlyPlayed(song: Song) {
         val current = loadRecentlyPlayed().toMutableList()
         current.removeAll { it.id == song.id }
         current.add(0, song)
-        val trimmed = current.take(25)
-        val arr = JSONArray()
-        for (s in trimmed) {
-            arr.put(
-                JSONObject().apply {
-                    put("id", s.id)
-                    put("title", s.title)
-                    put("artist", s.artist)
-                    put("album", s.album)
-                    put("coverArtId", s.coverArtId ?: "")
-                    put("durationSec", s.durationSec)
-                    put("suffix", s.suffix)
-                    put("bitRate", s.bitRate)
-                    put("samplingRate", s.samplingRate)
-                    put("bitDepth", s.bitDepth)
-                    put("contentType", s.contentType)
-                    put("path", s.path)
-                    put("albumId", s.albumId)
-                    put("artistId", s.artistId)
-                    put("year", s.year)
-                    put("genre", s.genre)
-                }
-            )
-        }
-        prefs.edit().putString("recently_played_songs", arr.toString()).apply()
+        saveRecentlyPlayedList(current)
+    }
+
+    fun seedRecentlyPlayedIfEmpty(songs: List<Song>): List<Song> {
+        val existing = loadRecentlyPlayed()
+        if (existing.isNotEmpty() || songs.isEmpty()) return existing
+        val deduped = songs.distinctBy { it.id }.take(20)
+        saveRecentlyPlayedList(deduped)
+        return deduped
     }
 
     fun loadRecentlyPlayed(): List<Song> {
-        val raw = prefs.getString("recently_played_songs", null) ?: return emptyList()
+        val key = recentlyPlayedKey()
+        val raw = prefs.getString(key, null) ?: return emptyList()
         return runCatching {
-            val arr = JSONArray(raw)
-            buildList {
-                for (i in 0 until arr.length()) {
-                    val o = arr.optJSONObject(i) ?: continue
-                    val id = o.optString("id")
-                    if (id.isBlank()) continue
-                    add(
-                        Song(
-                            id = id,
-                            title = o.optString("title", "Không tên"),
-                            artist = o.optString("artist", ""),
-                            album = o.optString("album", ""),
-                            coverArtId = o.optString("coverArtId").takeIf { it.isNotBlank() } ?: id,
-                            durationSec = o.optInt("durationSec", 0),
-                            suffix = o.optString("suffix", ""),
-                            bitRate = o.optInt("bitRate", 0),
-                            samplingRate = o.optInt("samplingRate", 0),
-                            bitDepth = o.optInt("bitDepth", 0),
-                            contentType = o.optString("contentType", ""),
-                            path = o.optString("path", ""),
-                            albumId = o.optString("albumId", ""),
-                            artistId = o.optString("artistId", ""),
-                            year = o.optInt("year", 0),
-                            genre = o.optString("genre", "")
-                        )
-                    )
-                }
-            }
+            decodeSongs(JSONArray(raw))
         }.getOrDefault(emptyList())
     }
 
     fun clearRecentlyPlayed() {
-        prefs.edit().remove("recently_played_songs").apply()
+        prefs.edit().remove(recentlyPlayedKey()).apply()
     }
+
+    private fun searchHistoryKey(): String = "search_history_${currentUserKey()}"
 
     fun addSearchHistory(query: String) {
         val clean = query.trim()
@@ -153,11 +129,11 @@ class PrefsStore(context: Context) {
         current.add(0, clean)
         val arr = JSONArray()
         current.take(10).forEach { arr.put(it) }
-        prefs.edit().putString("search_history", arr.toString()).apply()
+        prefs.edit().putString(searchHistoryKey(), arr.toString()).apply()
     }
 
     fun loadSearchHistory(): List<String> {
-        val raw = prefs.getString("search_history", null) ?: return emptyList()
+        val raw = prefs.getString(searchHistoryKey(), null) ?: return emptyList()
         return runCatching {
             val arr = JSONArray(raw)
             buildList {
@@ -170,7 +146,7 @@ class PrefsStore(context: Context) {
     }
 
     fun clearSearchHistory() {
-        prefs.edit().remove("search_history").apply()
+        prefs.edit().remove(searchHistoryKey()).apply()
     }
 
     fun loadDownloadedSongIds(): Set<String> {
@@ -189,7 +165,7 @@ class PrefsStore(context: Context) {
 
     // --- Instant 0ms Home Layout & Data Cache ---
     private val homeCacheFile: File
-        get() = File(appContext.cacheDir, "khoafy_home_cache.json")
+        get() = File(appContext.cacheDir, "khoafy_home_cache_${currentUserKey()}.json")
 
     fun saveHomeCache(ownerKey: String, snapshot: HomeCacheSnapshot) {
         runCatching {

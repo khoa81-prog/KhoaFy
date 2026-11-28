@@ -229,11 +229,8 @@ class PlayerStateHolder(
         controller?.clearMediaItems()
         queueSongs.clear()
         activeClient = null
-        prefs.clearRecentlyPlayed()
-        prefs.clearSearchHistory()
-        prefs.clearHomeCache()
-        val cleanedSettings = _state.value.settings.copy(hiddenPlaylistIds = emptySet())
-        prefs.saveSettings(cleanedSettings)
+        // Preserve each account's persisted per-user history & hidden playlists;
+        // only clear active in-memory playback state!
         _state.value = _state.value.copy(
             currentSong = null,
             currentBitmap = null,
@@ -244,9 +241,26 @@ class PlayerStateHolder(
             queue = emptyList(),
             currentIndex = -1,
             starredSongIds = emptySet(),
-            recentlyPlayedLocal = emptyList(),
-            settings = cleanedSettings
+            recentlyPlayedLocal = emptyList()
         )
+    }
+
+    fun reloadForActiveAccount() {
+        val userSettings = prefs.loadSettings()
+        val userRecent = prefs.loadRecentlyPlayed()
+        AudioEffectsManager.applySettings(userSettings)
+        _state.value = _state.value.copy(
+            recentlyPlayedLocal = userRecent,
+            settings = userSettings
+        )
+    }
+
+    fun seedRecentFromServerIfEmpty(songs: List<Song>) {
+        if (_state.value.recentlyPlayedLocal.isNotEmpty() || songs.isEmpty()) return
+        val seeded = prefs.seedRecentlyPlayedIfEmpty(songs)
+        if (seeded.isNotEmpty()) {
+            _state.value = _state.value.copy(recentlyPlayedLocal = seeded)
+        }
     }
 
     fun setSleepTimerMinutes(minutes: Int) {
