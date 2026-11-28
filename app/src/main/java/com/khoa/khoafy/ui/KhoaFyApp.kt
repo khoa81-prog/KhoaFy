@@ -555,7 +555,7 @@ fun ImportPlaylistDialog(
                             fontSize = 13.sp
                         )
                         Text(
-                            "Playlist "${r.playlistName}": đã khớp ${r.matchedCount}/${r.totalFound} bài hát.",
+                            "Playlist [${r.playlistName}]: đã khớp ${r.matchedCount}/${r.totalFound} bài hát.",
                             color = SpotifyTextPrimary,
                             fontSize = 12.sp
                         )
@@ -1733,7 +1733,7 @@ private fun HomeTab(
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
                             Text(
-                                "LOSSLESS HDD",
+                                "LOSSLESS",
                                 color = LosslessGold,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
