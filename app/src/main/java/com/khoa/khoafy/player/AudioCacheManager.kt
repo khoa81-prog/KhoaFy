@@ -3,6 +3,7 @@ package com.khoa.khoafy.player
 import android.content.Context
 import android.net.Uri
 import androidx.annotation.OptIn
+import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSpec
@@ -53,7 +54,7 @@ object AudioCacheManager {
 
     fun buildCacheDataSourceFactory(context: Context): CacheDataSource.Factory {
         val upstreamFactory = OkHttpDataSource.Factory(sharedOkHttpClient)
-            .setUserAgent("KhoaFy/1.0.2 (Android)")
+            .setUserAgent("KhoaFy/1.1.0 (Android)")
         return CacheDataSource.Factory()
             .setCache(getCache(context))
             .setUpstreamDataSourceFactory(upstreamFactory)
@@ -123,5 +124,27 @@ object AudioCacheManager {
                 }
             }
         }
+    }
+
+    /**
+     * Downloads 100% of a song into SimpleCache for guaranteed offline playback.
+     */
+    suspend fun downloadFullTrack(
+        context: Context,
+        streamUrl: String,
+        key: String
+    ): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val dataSource = buildCacheDataSourceFactory(context).createDataSourceForDownloading()
+            val dataSpec = DataSpec.Builder()
+                .setUri(Uri.parse(streamUrl))
+                .setKey(key)
+                .setPosition(0L)
+                .setLength(C.LENGTH_UNSET.toLong())
+                .build()
+            val writer = CacheWriter(dataSource, dataSpec, null, null)
+            writer.cache()
+            true
+        }.getOrDefault(false)
     }
 }

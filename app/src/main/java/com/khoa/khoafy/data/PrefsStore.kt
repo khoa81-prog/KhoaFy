@@ -66,6 +66,10 @@ class PrefsStore(context: Context) {
                     put("bitDepth", s.bitDepth)
                     put("contentType", s.contentType)
                     put("path", s.path)
+                    put("albumId", s.albumId)
+                    put("artistId", s.artistId)
+                    put("year", s.year)
+                    put("genre", s.genre)
                 }
             )
         }
@@ -94,7 +98,11 @@ class PrefsStore(context: Context) {
                             samplingRate = o.optInt("samplingRate", 0),
                             bitDepth = o.optInt("bitDepth", 0),
                             contentType = o.optString("contentType", ""),
-                            path = o.optString("path", "")
+                            path = o.optString("path", ""),
+                            albumId = o.optString("albumId", ""),
+                            artistId = o.optString("artistId", ""),
+                            year = o.optInt("year", 0),
+                            genre = o.optString("genre", "")
                         )
                     )
                 }
@@ -132,5 +140,19 @@ class PrefsStore(context: Context) {
 
     fun clearSearchHistory() {
         prefs.edit().remove("search_history").apply()
+    }
+
+    fun loadDownloadedSongIds(): Set<String> {
+        return prefs.getStringSet("downloaded_song_ids", emptySet())?.toSet() ?: emptySet()
+    }
+
+    fun markSongDownloaded(songId: String) {
+        val updated = loadDownloadedSongIds().toMutableSet()
+        updated.add(songId)
+        prefs.edit().putStringSet("downloaded_song_ids", updated).apply()
+    }
+
+    fun clearDownloadedSongIds() {
+        prefs.edit().remove("downloaded_song_ids").apply()
     }
 }

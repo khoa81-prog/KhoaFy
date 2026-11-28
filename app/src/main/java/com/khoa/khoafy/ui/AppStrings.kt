@@ -110,7 +110,18 @@ data class AppStrings(
     val noDlnaFound: String,
     val aboutSubtitle: String,
     val addedToQueueMsg: String,
-    val alreadyInQueueMsg: String
+    val alreadyInQueueMsg: String,
+    val relatedTitle: String,
+    val youMightAlsoLike: String,
+    val albumInfoTitle: String,
+    val playAlbumBtn: String,
+    val albumTracksHeader: String,
+    val downloadLabel: String,
+    val downloadedMsg: String,
+    val downloadFailedMsg: String,
+    val alreadyDownloadedMsg: String,
+    val swipeUpForQueueHint: String,
+    val topSongsHeader: String
 )
 
 val VietnameseStrings = AppStrings(
@@ -221,7 +232,18 @@ val VietnameseStrings = AppStrings(
     noDlnaFound = "Chưa tìm thấy loa UPnP/DLNA. Hãy đảm bảo cùng Wi-Fi với loa (tắt VPN nếu đang bật) rồi bấm Quét lại.",
     aboutSubtitle = "Hàng nhà trồng • Media3 + UPnP/DLNA + Mirasonic",
     addedToQueueMsg = "Đã thêm vào danh sách phát",
-    alreadyInQueueMsg = "Bài hát đã có trong danh sách phát"
+    alreadyInQueueMsg = "Bài hát đã có trong danh sách phát",
+    relatedTitle = "Liên quan",
+    youMightAlsoLike = "Có thể bạn cũng thích",
+    albumInfoTitle = "Thông tin Album",
+    playAlbumBtn = "Phát Album",
+    albumTracksHeader = "Danh sách bài hát trong Album",
+    downloadLabel = "Tải xuống",
+    downloadedMsg = "Đã tải xuống để nghe ngoại tuyến",
+    downloadFailedMsg = "Tải xuống thất bại, vui lòng thử lại",
+    alreadyDownloadedMsg = "Bài hát đã được tải xuống",
+    swipeUpForQueueHint = "Vuốt lên để mở danh sách phát",
+    topSongsHeader = "Bài hát hàng đầu"
 )
 
 val EnglishStrings = AppStrings(
@@ -332,7 +354,18 @@ val EnglishStrings = AppStrings(
     noDlnaFound = "No UPnP/DLNA speakers found. Make sure you are on the same Wi-Fi (disable VPN if active) and tap Refresh.",
     aboutSubtitle = "Homegrown • Media3 + UPnP/DLNA + Mirasonic",
     addedToQueueMsg = "Added to play queue",
-    alreadyInQueueMsg = "Song is already in the play queue"
+    alreadyInQueueMsg = "Song is already in the play queue",
+    relatedTitle = "Related",
+    youMightAlsoLike = "You might also like",
+    albumInfoTitle = "Album Info",
+    playAlbumBtn = "Play Album",
+    albumTracksHeader = "Tracks in this Album",
+    downloadLabel = "Download",
+    downloadedMsg = "Downloaded for offline playback",
+    downloadFailedMsg = "Download failed, please try again",
+    alreadyDownloadedMsg = "Track is already downloaded",
+    swipeUpForQueueHint = "Swipe up for play queue",
+    topSongsHeader = "Top Songs"
 )
 
 val LocalStrings = staticCompositionLocalOf { VietnameseStrings }

@@ -47,6 +47,8 @@ data class PlaybackUiState(
     val shuffleEnabled: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val starredSongIds: Set<String> = emptySet(),
+    val downloadedSongIds: Set<String> = emptySet(),
+    val downloadingSongIds: Set<String> = emptySet(),
     val recentlyPlayedLocal: List<Song> = emptyList(),
     val settings: AppSettings = AppSettings(),
     val sleepTimerRemainingSec: Int = 0, // 0 = off, -1 = end of current track
@@ -82,7 +84,8 @@ class PlayerStateHolder(
     private val _state = MutableStateFlow(
         PlaybackUiState(
             recentlyPlayedLocal = prefs.loadRecentlyPlayed(),
-            settings = prefs.loadSettings()
+            settings = prefs.loadSettings(),
+            downloadedSongIds = prefs.loadDownloadedSongIds()
         )
     )
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
@@ -256,6 +259,40 @@ class PlayerStateHolder(
         scope.launch {
             if (wasStarred) client.unstarSong(song.id) else client.starSong(song.id)
         }
+    }
+
+    fun downloadSong(client: SubsonicClient, song: Song, onComplete: (Boolean) -> Unit = {}) {
+        if (_state.value.downloadingSongIds.contains(song.id)) return
+        if (_state.value.downloadedSongIds.contains(song.id)) {
+            onComplete(true)
+            return
+        }
+        _state.value = _state.value.copy(
+            downloadingSongIds = _state.value.downloadingSongIds + song.id
+        )
+        val bitrate = _state.value.settings.maxBitRateKbps
+        val url = client.getStreamUrl(song.id, bitrate)
+        val key = AudioCacheManager.cacheKey(song.id, bitrate)
+        scope.launch {
+            val ok = AudioCacheManager.downloadFullTrack(context, url, key)
+            if (ok) {
+                prefs.markSongDownloaded(song.id)
+                _state.value = _state.value.copy(
+                    downloadingSongIds = _state.value.downloadingSongIds - song.id,
+                    downloadedSongIds = _state.value.downloadedSongIds + song.id
+                )
+            } else {
+                _state.value = _state.value.copy(
+                    downloadingSongIds = _state.value.downloadingSongIds - song.id
+                )
+            }
+            onComplete(ok)
+        }
+    }
+
+    fun clearDownloadedFlags() {
+        prefs.clearDownloadedSongIds()
+        _state.value = _state.value.copy(downloadedSongIds = emptySet())
     }
 
     fun toggleShuffle() {

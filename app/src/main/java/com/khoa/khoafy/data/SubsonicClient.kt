@@ -448,7 +448,11 @@ class SubsonicClient(val config: ServerConfig) {
                         samplingRate = o.optInt("samplingRate", 0),
                         bitDepth = o.optInt("bitDepth", 0),
                         contentType = o.optString("contentType", ""),
-                        path = o.optString("path", "")
+                        path = o.optString("path", ""),
+                        albumId = o.optString("albumId", ""),
+                        artistId = o.optString("artistId", ""),
+                        year = o.optInt("year", 0),
+                        genre = o.optString("genre", "")
                     )
                 )
             }

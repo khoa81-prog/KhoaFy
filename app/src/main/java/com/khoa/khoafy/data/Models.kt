@@ -28,7 +28,11 @@ data class Song(
     val samplingRate: Int = 0,
     val bitDepth: Int = 0,
     val contentType: String = "",
-    val path: String = ""
+    val path: String = "",
+    val albumId: String = "",
+    val artistId: String = "",
+    val year: Int = 0,
+    val genre: String = ""
 ) {
     val normalizedFormat: String
         get() {
