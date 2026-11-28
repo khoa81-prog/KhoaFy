@@ -196,8 +196,7 @@ class SubsonicClient(val config: ServerConfig) {
     }.getOrDefault(emptyList())
 
     suspend fun getLyrics(song: Song): List<LyricLine> {
-        // 1. Try OpenSubsonic structured lyrics first (synced + unsynced)
-        val openLyrics = runCatching {
+        val openLyrics: List<LyricLine> = runCatching {
             val sub = getJson("getLyricsBySongId.view", mapOf("id" to song.id))
             val list = sub.optJSONObject("lyricsList")?.optJSONArray("structuredLyrics")
             if (list != null && list.length() > 0) {
@@ -216,12 +215,11 @@ class SubsonicClient(val config: ServerConfig) {
                     }
                 }
             }
-            emptyList()
+            emptyList<LyricLine>()
         }.getOrDefault(emptyList())
 
         if (openLyrics.isNotEmpty()) return openLyrics
 
-        // 2. Fallback to classic Subsonic getLyrics.view
         return runCatching {
             val sub = getJson(
                 "getLyrics.view",
@@ -234,20 +232,30 @@ class SubsonicClient(val config: ServerConfig) {
 
     private fun parsePlainOrLrcLyrics(raw: String): List<LyricLine> {
         if (raw.isBlank()) return emptyList()
-        val lrcRegex = Regex("^\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?](.*)$")
         return raw.lines().mapNotNull { line ->
             val trimmed = line.trim()
             if (trimmed.isEmpty()) return@mapNotNull null
-            val m = lrcRegex.find(trimmed)
-            if (m != null) {
-                val min = m.groupValues[1].toLongOrNull() ?: 0L
-                val sec = m.groupValues[2].toLongOrNull() ?: 0L
-                val msPart = m.groupValues[3].padEnd(3, '0').take(3).toLongOrNull() ?: 0L
-                val text = m.groupValues[4].trim()
-                if (text.isBlank()) null else LyricLine((min * 60 + sec) * 1000L + msPart, text)
-            } else {
-                LyricLine(null, trimmed)
+            if (trimmed.startsWith("[")) {
+                val closeIdx = trimmed.indexOf(']')
+                if (closeIdx > 1) {
+                    val timeTag = trimmed.substring(1, closeIdx)
+                    val text = trimmed.substring(closeIdx + 1).trim()
+                    val colonIdx = timeTag.indexOf(':')
+                    if (colonIdx > 0) {
+                        val min = timeTag.substring(0, colonIdx).toLongOrNull()
+                        val secPart = timeTag.substring(colonIdx + 1)
+                        val dotIdx = secPart.indexOf('.')
+                        val sec = (if (dotIdx >= 0) secPart.substring(0, dotIdx) else secPart).toLongOrNull()
+                        val ms = if (dotIdx >= 0) {
+                            secPart.substring(dotIdx + 1).padEnd(3, '0').take(3).toLongOrNull() ?: 0L
+                        } else 0L
+                        if (min != null && sec != null) {
+                            return@mapNotNull if (text.isBlank()) null else LyricLine((min * 60 + sec) * 1000L + ms, text)
+                        }
+                    }
+                }
             }
+            LyricLine(null, trimmed)
         }
     }
 
