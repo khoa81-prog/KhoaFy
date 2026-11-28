@@ -1,0 +1,1912 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package com.khoa.khoafy.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.Player
+import androidx.mediarouter.app.MediaRouteButton
+import androidx.palette.graphics.Palette
+import coil.compose.SubcomposeAsyncImage
+import coil.request.ImageRequest
+import com.google.android.gms.cast.framework.CastButtonFactory
+import com.khoa.khoafy.data.*
+import com.khoa.khoafy.player.PlaybackUiState
+import com.khoa.khoafy.player.PlayerStateHolder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Calendar
+
+enum class NavTab(val label: String) {
+    HOME("Trang chủ"),
+    SEARCH("Tìm kiếm"),
+    LIBRARY("Thư viện")
+}
+
+enum class HomeFilter(val label: String) {
+    ALL("Tất cả"),
+    RECENT("Gần đây"),
+    MOST_PLAYED("Nghe nhiều"),
+    FAVORITES("Yêu thích"),
+    ARTISTS("Nghệ sĩ")
+}
+
+enum class LibraryFilter(val label: String) {
+    PLAYLISTS("Playlist"),
+    LIKED("Đã thích"),
+    ARTISTS("Nghệ sĩ"),
+    ALBUMS("Album")
+}
+
+@Composable
+fun CoverArtBox(
+    url: String?,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    fallbackIcon: ImageVector = Icons.Rounded.MusicNote,
+    fallbackGradient: List<Color> = listOf(Color(0xFF2E3B33), Color(0xFF1A1A1A))
+) {
+    val context = LocalContext.current
+    if (url.isNullOrBlank()) {
+        Box(
+            modifier = modifier.background(Brush.linearGradient(fallbackGradient)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                fallbackIcon,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.65f),
+                modifier = Modifier.fillMaxSize(0.42f)
+            )
+        }
+    } else {
+        val request = remember(url) {
+            ImageRequest.Builder(context)
+                .data(url)
+                .crossfade(false)
+                .build()
+        }
+        SubcomposeAsyncImage(
+            model = request,
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Crop,
+            modifier = modifier.background(SpotifySurfaceLight),
+            error = {
+                Box(
+                    modifier = Modifier.fillMaxSize().background(Brush.linearGradient(fallbackGradient)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        fallbackIcon,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.65f),
+                        modifier = Modifier.fillMaxSize(0.42f)
+                    )
+                }
+            }
+        )
+    }
+}
+
+@Composable
+fun GoogleCastRouteButton(modifier: Modifier = Modifier) {
+    AndroidView(
+        modifier = modifier.size(40.dp),
+        factory = { ctx ->
+            MediaRouteButton(ctx).apply {
+                try {
+                    CastButtonFactory.setUpMediaRouteButton(ctx, this)
+                } catch (_: Throwable) {
+                }
+            }
+        }
+    )
+}
+
+@Composable
+fun SpeakerPickerDialog(
+    state: PlaybackUiState,
+    player: PlayerStateHolder,
+    onDismiss: () -> Unit
+) {
+    LaunchedEffect(Unit) {
+        player.scanDlnaDevices()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SpotifySurface,
+        titleContentColor = SpotifyTextPrimary,
+        textContentColor = SpotifyTextPrimary,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Phát qua loa mạng", style = MaterialTheme.typography.titleLarge)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    GoogleCastRouteButton()
+                    IconButton(onClick = { player.scanDlnaDevices() }) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Quét lại", tint = SpotifyGreen)
+                    }
+                }
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (state.castDeviceName == null) SpotifyGreen.copy(alpha = 0.2f) else SpotifySurfaceLight)
+                        .clickable {
+                            player.disconnectRemotePlayback()
+                            onDismiss()
+                        }
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Rounded.PhoneAndroid,
+                        contentDescription = null,
+                        tint = if (state.castDeviceName == null) SpotifyGreen else SpotifyTextPrimary
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Thiết bị này (Trực tiếp)",
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (state.castDeviceName == null) SpotifyGreen else SpotifyTextPrimary
+                        )
+                        Text("Loa điện thoại / Màn hình xe", fontSize = 12.sp, color = SpotifyTextSecondary)
+                    }
+                }
+
+                if (state.activeDlnaDevice != null) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(SpotifySurfaceLight)
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            "Âm lượng loa: ${state.dlnaVolume}%",
+                            fontSize = 13.sp,
+                            color = SpotifyGreen,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Slider(
+                            value = state.dlnaVolume.toFloat(),
+                            onValueChange = { player.setDlnaVolume(it.toInt()) },
+                            valueRange = 0f..100f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = SpotifyGreen,
+                                activeTrackColor = SpotifyGreen
+                            )
+                        )
+                    }
+                }
+
+                Text(
+                    "Loa UPnP / DLNA (Edifier MS50A...)",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = SpotifyTextSecondary
+                )
+
+                if (state.isScanningDlna) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), color = SpotifyGreen, strokeWidth = 2.dp)
+                        Text("Đang quét loa UPnP / DLNA...", fontSize = 13.sp, color = SpotifyTextSecondary)
+                    }
+                }
+
+                if (!state.isScanningDlna && state.dlnaDevices.isEmpty()) {
+                    Text(
+                        "Chưa tìm thấy loa UPnP/DLNA. Hãy đảm bảo cùng Wi-Fi với loa (tắt VPN nếu đang bật) rồi bấm Quét lại.",
+                        fontSize = 12.sp,
+                        color = SpotifyTextSecondary
+                    )
+                }
+
+                state.dlnaDevices.forEach { dev ->
+                    val isSelected = state.activeDlnaDevice?.id == dev.id
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (isSelected) SpotifyGreen.copy(alpha = 0.2f) else SpotifySurfaceLight)
+                            .clickable {
+                                player.selectDlnaDevice(dev)
+                                onDismiss()
+                            }
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Rounded.Speaker,
+                            contentDescription = null,
+                            tint = if (isSelected) SpotifyGreen else SpotifyTextPrimary
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                dev.name,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isSelected) SpotifyGreen else SpotifyTextPrimary
+                            )
+                            if (dev.model.isNotBlank()) {
+                                Text(dev.model, fontSize = 12.sp, color = SpotifyTextSecondary)
+                            }
+                        }
+                        if (isSelected) {
+                            Icon(Icons.Rounded.Check, contentDescription = null, tint = SpotifyGreen)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Đóng", color = SpotifyGreen)
+            }
+        }
+    )
+}
+
+@Composable
+fun QueueDialog(
+    client: SubsonicClient,
+    state: PlaybackUiState,
+    onJump: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SpotifySurface,
+        titleContentColor = SpotifyTextPrimary,
+        textContentColor = SpotifyTextPrimary,
+        title = {
+            Text("Hàng chờ phát (${state.queue.size} bài)", style = MaterialTheme.typography.titleLarge)
+        },
+        text = {
+            LazyColumn(
+                modifier = Modifier.heightIn(max = 420.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                itemsIndexed(state.queue) { idx, song ->
+                    SongRowItem(
+                        song = song,
+                        coverUrl = client.getCoverArtUrl(song.coverArtId, 200),
+                        isPlayingThis = idx == state.currentIndex,
+                        onClick = {
+                            onJump(idx)
+                            onDismiss()
+                        }
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Đóng", color = SpotifyGreen)
+            }
+        }
+    )
+}
+
+@Composable
+fun KhoaFyApp(
+    prefs: PrefsStore,
+    player: PlayerStateHolder
+) {
+    var config by remember { mutableStateOf(prefs.loadConfig()) }
+
+    if (config == null) {
+        LoginScreen(
+            onLoginSuccess = { cfg ->
+                prefs.saveConfig(cfg)
+                config = cfg
+            }
+        )
+    } else {
+        val client = remember(config) { SubsonicClient(config!!) }
+        MainShell(
+            client = client,
+            player = player,
+            onLogout = {
+                prefs.clearConfig()
+                config = null
+            }
+        )
+    }
+}
+
+@Composable
+private fun LoginScreen(onLoginSuccess: (ServerConfig) -> Unit) {
+    var url by remember { mutableStateOf("https://") }
+    var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(false) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(Color(0xFF1A3A25), SpotifyBg)))
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Card(
+            modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = SpotifySurface)
+        ) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Rounded.MusicNote,
+                        contentDescription = null,
+                        tint = SpotifyGreen,
+                        modifier = Modifier.size(34.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text("KhoaFy", style = MaterialTheme.typography.headlineLarge, color = SpotifyTextPrimary)
+                }
+                Text(
+                    "Kết nối máy chủ Mirasonic / Subsonic",
+                    color = SpotifyTextSecondary,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = { url = it },
+                    label = { Text("Địa chỉ Server (HTTPS)") },
+                    placeholder = { Text("https://music.nhacuakhoa.online") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = username,
+                    onValueChange = { username = it },
+                    label = { Text("Tài khoản") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("Mật khẩu") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (errorMsg != null) {
+                    Text(errorMsg!!, color = Color(0xFFFF6B6B), fontSize = 13.sp)
+                }
+
+                Button(
+                    onClick = {
+                        val cfg = ServerConfig(url.trim(), username.trim(), password)
+                        if (!cfg.isValid) {
+                            errorMsg = "Vui lòng điền đủ URL, tài khoản và mật khẩu"
+                            return@Button
+                        }
+                        loading = true
+                        errorMsg = null
+                        scope.launch {
+                            val res = SubsonicClient(cfg).ping()
+                            loading = false
+                            if (res.isSuccess) {
+                                onLoginSuccess(cfg)
+                            } else {
+                                errorMsg = "Kết nối thất bại: ${res.exceptionOrNull()?.message}"
+                            }
+                        }
+                    },
+                    enabled = !loading,
+                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    shape = RoundedCornerShape(25.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen)
+                ) {
+                    if (loading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            color = Color.Black,
+                            strokeWidth = 2.5.dp
+                        )
+                    } else {
+                        Text("ĐĂNG NHẬP", fontWeight = FontWeight.Bold, color = Color.Black)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MainShell(
+    client: SubsonicClient,
+    player: PlayerStateHolder,
+    onLogout: () -> Unit
+) {
+    val playbackState by player.state.collectAsState()
+    var currentTab by remember { mutableStateOf(NavTab.HOME) }
+    var showNowPlaying by remember { mutableStateOf(false) }
+    var showSpeakerPicker by remember { mutableStateOf(false) }
+    var showQueue by remember { mutableStateOf(false) }
+
+    // Rich Spotify Home & Library Data
+    var randomSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
+    var newestAlbums by remember { mutableStateOf<List<AlbumItem>>(emptyList()) }
+    var recentAlbums by remember { mutableStateOf<List<AlbumItem>>(emptyList()) }
+    var mostPlayedAlbums by remember { mutableStateOf<List<AlbumItem>>(emptyList()) }
+    var playlists by remember { mutableStateOf<List<PlaylistItem>>(emptyList()) }
+    var starredData by remember { mutableStateOf(StarredData()) }
+    var allArtists by remember { mutableStateOf<List<ArtistItem>>(emptyList()) }
+    var isRefreshing by remember { mutableStateOf(false) }
+
+    var detailTitle by remember { mutableStateOf<String?>(null) }
+    var detailSubtitle by remember { mutableStateOf<String?>(null) }
+    var detailSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
+    var isLoadingDetail by remember { mutableStateOf(false) }
+
+    val scope = rememberCoroutineScope()
+
+    fun loadAllData() {
+        scope.launch {
+            isRefreshing = true
+            val dRandom = async { client.getRandomSongs(20) }
+            val dNewest = async { client.getAlbumList("newest", 15) }
+            val dRecent = async { client.getAlbumList("recent", 15) }
+            val dFrequent = async { client.getAlbumList("frequent", 15) }
+            val dPlaylists = async { client.getPlaylists() }
+            val dStarred = async { client.getStarred2() }
+            val dArtists = async { client.getArtists() }
+
+            randomSongs = dRandom.await()
+            newestAlbums = dNewest.await()
+            recentAlbums = dRecent.await()
+            mostPlayedAlbums = dFrequent.await()
+            playlists = dPlaylists.await()
+            val st = dStarred.await()
+            starredData = st
+            player.updateStarredIds(st.songs.map { it.id }.toSet())
+            allArtists = dArtists.await()
+            isRefreshing = false
+        }
+    }
+
+    LaunchedEffect(client) {
+        loadAllData()
+    }
+
+    if (showSpeakerPicker) {
+        SpeakerPickerDialog(
+            state = playbackState,
+            player = player,
+            onDismiss = { showSpeakerPicker = false }
+        )
+    }
+
+    if (showQueue) {
+        QueueDialog(
+            client = client,
+            state = playbackState,
+            onJump = { idx -> player.jumpToQueueIndex(idx) },
+            onDismiss = { showQueue = false }
+        )
+    }
+
+    if (showNowPlaying && playbackState.currentSong != null) {
+        NowPlayingScreen(
+            client = client,
+            state = playbackState,
+            player = player,
+            onOpenSpeakers = { showSpeakerPicker = true },
+            onOpenQueue = { showQueue = true },
+            onDismiss = { showNowPlaying = false }
+        )
+        return
+    }
+
+    val cfg = LocalConfiguration.current
+    val isLandscape = cfg.screenWidthDp > cfg.screenHeightDp
+
+    val openPlaylist: (PlaylistItem) -> Unit = { pl ->
+        scope.launch {
+            detailTitle = pl.name
+            detailSubtitle = "Playlist • ${pl.songCount} bài hát"
+            isLoadingDetail = true
+            detailSongs = client.getPlaylistSongs(pl.id)
+            isLoadingDetail = false
+        }
+    }
+
+    val openAlbum: (AlbumItem) -> Unit = { al ->
+        scope.launch {
+            detailTitle = al.name
+            detailSubtitle = al.artist.ifBlank { "Album" }
+            isLoadingDetail = true
+            detailSongs = client.getAlbumSongs(al.id)
+            isLoadingDetail = false
+        }
+    }
+
+    val openArtist: (ArtistItem) -> Unit = { ar ->
+        scope.launch {
+            detailTitle = ar.name
+            detailSubtitle = "Nghệ sĩ"
+            isLoadingDetail = true
+            detailSongs = client.getArtistSongs(ar.id, ar.name)
+            isLoadingDetail = false
+        }
+    }
+
+    val openLikedSongs: () -> Unit = {
+        detailTitle = "Bài hát đã thích"
+        detailSubtitle = "${starredData.songs.size} bài hát yêu thích"
+        detailSongs = starredData.songs
+    }
+
+    val contentBlock: @Composable (Modifier) -> Unit = { mod ->
+        Column(modifier = mod.fillMaxSize().background(SpotifyBg)) {
+            if (playbackState.castDeviceName != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(SpotifyGreen.copy(alpha = 0.18f))
+                        .clickable { showSpeakerPicker = true }
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Rounded.CastConnected,
+                        contentDescription = null,
+                        tint = SpotifyGreen,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "Đang phát qua: ${playbackState.castDeviceName}",
+                        color = SpotifyGreen,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                if (detailTitle != null) {
+                    SongListDetailScreen(
+                        title = detailTitle!!,
+                        subtitle = detailSubtitle,
+                        songs = detailSongs,
+                        isLoading = isLoadingDetail,
+                        client = client,
+                        currentSongId = playbackState.currentSong?.id,
+                        onBack = { detailTitle = null },
+                        onPlaySong = { idx ->
+                            player.playQueue(client, detailSongs, idx)
+                        }
+                    )
+                } else {
+                    when (currentTab) {
+                        NavTab.HOME -> HomeTab(
+                            client = client,
+                            recentlyPlayedLocal = playbackState.recentlyPlayedLocal,
+                            recentAlbums = recentAlbums,
+                            mostPlayedAlbums = mostPlayedAlbums,
+                            newestAlbums = newestAlbums,
+                            playlists = playlists,
+                            starredData = starredData,
+                            allArtists = allArtists,
+                            randomSongs = randomSongs,
+                            isRefreshing = isRefreshing,
+                            currentSongId = playbackState.currentSong?.id,
+                            isCasting = playbackState.castDeviceName != null,
+                            onOpenSpeakers = { showSpeakerPicker = true },
+                            onRefresh = { loadAllData() },
+                            onLogout = onLogout,
+                            onPlaySong = { list, idx -> player.playQueue(client, list, idx) },
+                            onOpenAlbum = openAlbum,
+                            onOpenPlaylist = openPlaylist,
+                            onOpenArtist = openArtist,
+                            onOpenLikedSongs = openLikedSongs
+                        )
+                        NavTab.SEARCH -> SearchTab(
+                            client = client,
+                            currentSongId = playbackState.currentSong?.id,
+                            onPlaySong = { list, idx -> player.playQueue(client, list, idx) }
+                        )
+                        NavTab.LIBRARY -> LibraryTab(
+                            client = client,
+                            playlists = playlists,
+                            starredData = starredData,
+                            allArtists = allArtists,
+                            newestAlbums = newestAlbums,
+                            currentSongId = playbackState.currentSong?.id,
+                            onOpenPlaylist = openPlaylist,
+                            onOpenAlbum = openAlbum,
+                            onOpenArtist = openArtist,
+                            onOpenLikedSongs = openLikedSongs,
+                            onPlaySong = { list, idx -> player.playQueue(client, list, idx) }
+                        )
+                    }
+                }
+            }
+
+            if (playbackState.currentSong != null) {
+                MiniPlayerBar(
+                    client = client,
+                    state = playbackState,
+                    onClick = { showNowPlaying = true },
+                    onPlayPause = { player.togglePlayPause() },
+                    onNext = { player.next() }
+                )
+            }
+        }
+    }
+
+    if (isLandscape) {
+        Row(modifier = Modifier.fillMaxSize().background(SpotifyBg)) {
+            NavigationRail(
+                containerColor = Color(0xFF0A0A0A),
+                contentColor = SpotifyTextPrimary
+            ) {
+                Spacer(Modifier.height(12.dp))
+                Icon(
+                    Icons.Rounded.MusicNote,
+                    contentDescription = "KhoaFy",
+                    tint = SpotifyGreen,
+                    modifier = Modifier.size(30.dp)
+                )
+                Spacer(Modifier.height(20.dp))
+                NavTab.entries.forEach { tab ->
+                    NavigationRailItem(
+                        selected = currentTab == tab && detailTitle == null,
+                        onClick = {
+                            detailTitle = null
+                            currentTab = tab
+                        },
+                        icon = {
+                            Icon(
+                                when (tab) {
+                                    NavTab.HOME -> Icons.Rounded.Home
+                                    NavTab.SEARCH -> Icons.Rounded.Search
+                                    NavTab.LIBRARY -> Icons.Rounded.LibraryMusic
+                                },
+                                contentDescription = tab.label
+                            )
+                        },
+                        label = { Text(tab.label, fontSize = 11.sp) },
+                        colors = NavigationRailItemDefaults.colors(
+                            selectedIconColor = SpotifyGreen,
+                            selectedTextColor = SpotifyGreen,
+                            indicatorColor = SpotifySurfaceLight
+                        )
+                    )
+                }
+            }
+            contentBlock(Modifier.weight(1f))
+        }
+    } else {
+        Scaffold(
+            containerColor = SpotifyBg,
+            bottomBar = {
+                NavigationBar(containerColor = Color(0xFF0E0E0E)) {
+                    NavTab.entries.forEach { tab ->
+                        NavigationBarItem(
+                            selected = currentTab == tab && detailTitle == null,
+                            onClick = {
+                                detailTitle = null
+                                currentTab = tab
+                            },
+                            icon = {
+                                Icon(
+                                    when (tab) {
+                                        NavTab.HOME -> Icons.Rounded.Home
+                                        NavTab.SEARCH -> Icons.Rounded.Search
+                                        NavTab.LIBRARY -> Icons.Rounded.LibraryMusic
+                                    },
+                                    contentDescription = tab.label
+                                )
+                            },
+                            label = { Text(tab.label) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = SpotifyGreen,
+                                selectedTextColor = SpotifyGreen,
+                                indicatorColor = SpotifySurfaceLight
+                            )
+                        )
+                    }
+                }
+            }
+        ) { innerPadding ->
+            contentBlock(Modifier.padding(innerPadding))
+        }
+    }
+}
+
+private fun greetingByHour(): String {
+    return when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+        in 5..10 -> "Chào buổi sáng"
+        in 11..13 -> "Chào buổi trưa"
+        in 14..17 -> "Chào buổi chiều"
+        else -> "Chào buổi tối"
+    }
+}
+
+@Composable
+private fun HomeTab(
+    client: SubsonicClient,
+    recentlyPlayedLocal: List<Song>,
+    recentAlbums: List<AlbumItem>,
+    mostPlayedAlbums: List<AlbumItem>,
+    newestAlbums: List<AlbumItem>,
+    playlists: List<PlaylistItem>,
+    starredData: StarredData,
+    allArtists: List<ArtistItem>,
+    randomSongs: List<Song>,
+    isRefreshing: Boolean,
+    currentSongId: String?,
+    isCasting: Boolean,
+    onOpenSpeakers: () -> Unit,
+    onRefresh: () -> Unit,
+    onLogout: () -> Unit,
+    onPlaySong: (List<Song>, Int) -> Unit,
+    onOpenAlbum: (AlbumItem) -> Unit,
+    onOpenPlaylist: (PlaylistItem) -> Unit,
+    onOpenArtist: (ArtistItem) -> Unit,
+    onOpenLikedSongs: () -> Unit
+) {
+    var selectedFilter by remember { mutableStateOf(HomeFilter.ALL) }
+    val displayArtists = remember(starredData.artists, allArtists) {
+        if (starredData.artists.isNotEmpty()) starredData.artists else allArtists.take(15)
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        // Header + Greeting + Cast/Refresh/Logout
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    greetingByHour(),
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = SpotifyTextPrimary
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onOpenSpeakers) {
+                        Icon(
+                            if (isCasting) Icons.Rounded.CastConnected else Icons.Rounded.Cast,
+                            contentDescription = "Chọn loa UPnP/DLNA",
+                            tint = if (isCasting) SpotifyGreen else SpotifyTextPrimary
+                        )
+                    }
+                    IconButton(onClick = onRefresh) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Tải lại", tint = SpotifyTextPrimary)
+                    }
+                    IconButton(onClick = onLogout) {
+                        Icon(Icons.Rounded.Logout, contentDescription = "Đăng xuất", tint = SpotifyTextSecondary)
+                    }
+                }
+            }
+        }
+
+        // Spotify-style Filter Chips
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(HomeFilter.entries) { filter ->
+                    val selected = selectedFilter == filter
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(if (selected) SpotifyGreen else SpotifySurfaceLight)
+                            .clickable { selectedFilter = filter }
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            filter.label,
+                            color = if (selected) Color.Black else SpotifyTextPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            }
+        }
+
+        if (isRefreshing && randomSongs.isEmpty() && playlists.isEmpty()) {
+            item {
+                Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = SpotifyGreen)
+                }
+            }
+        }
+
+        // Spotify 2-Column Quick Access Grid (Liked Songs + Top Playlists)
+        if (selectedFilter == HomeFilter.ALL && (playlists.isNotEmpty() || starredData.songs.isNotEmpty())) {
+            item {
+                val quickCards = buildList {
+                    if (starredData.songs.isNotEmpty()) {
+                        add(Triple("Bài hát đã thích", null as String?, { onOpenLikedSongs() }))
+                    }
+                    playlists.take(if (starredData.songs.isNotEmpty()) 5 else 6).forEach { pl ->
+                        add(Triple(pl.name, client.getCoverArtUrl(pl.coverArtId, 200), { onOpenPlaylist(pl) }))
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    quickCards.chunked(2).forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rowItems.forEach { (title, url, action) ->
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(56.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(SpotifySurfaceLight)
+                                        .clickable(onClick = action),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (title == "Bài hát đã thích") {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(56.dp)
+                                                .background(
+                                                    Brush.linearGradient(listOf(Color(0xFF450AF5), Color(0xFFC4EFD9)))
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(Icons.Rounded.Favorite, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+                                        }
+                                    } else {
+                                        CoverArtBox(
+                                            url = url,
+                                            contentDescription = title,
+                                            modifier = Modifier.size(56.dp),
+                                            fallbackIcon = Icons.Rounded.QueueMusic
+                                        )
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        title,
+                                        color = SpotifyTextPrimary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                    )
+                                }
+                            }
+                            if (rowItems.size == 1) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 1. Đã phát gần đây (Recently Played - Local songs + Server recent albums)
+        if (selectedFilter == HomeFilter.ALL || selectedFilter == HomeFilter.RECENT) {
+            if (recentlyPlayedLocal.isNotEmpty()) {
+                item {
+                    SectionHeader("Đã phát gần đây")
+                    Spacer(Modifier.height(10.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        itemsIndexed(recentlyPlayedLocal.take(15)) { idx, song ->
+                            Column(
+                                modifier = Modifier
+                                    .width(136.dp)
+                                    .clickable { onPlaySong(recentlyPlayedLocal, idx) }
+                            ) {
+                                CoverArtBox(
+                                    url = client.getCoverArtUrl(song.coverArtId, 400),
+                                    contentDescription = song.title,
+                                    modifier = Modifier.size(136.dp).clip(RoundedCornerShape(8.dp))
+                                )
+                                Spacer(Modifier.height(7.dp))
+                                Text(
+                                    song.title,
+                                    color = if (song.id == currentSongId) SpotifyGreen else SpotifyTextPrimary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    song.artist,
+                                    color = SpotifyTextSecondary,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (recentAlbums.isNotEmpty()) {
+                item {
+                    SectionHeader("Album nghe gần đây")
+                    Spacer(Modifier.height(10.dp))
+                    AlbumCarousel(client, recentAlbums, onOpenAlbum)
+                }
+            }
+        }
+
+        // 2. Phát nhiều nhất (Most Played)
+        if ((selectedFilter == HomeFilter.ALL || selectedFilter == HomeFilter.MOST_PLAYED) && mostPlayedAlbums.isNotEmpty()) {
+            item {
+                SectionHeader("Phát nhiều nhất")
+                Spacer(Modifier.height(10.dp))
+                AlbumCarousel(client, mostPlayedAlbums, onOpenAlbum)
+            }
+        }
+
+        // 3. Nghệ sĩ yêu thích / Nghệ sĩ nổi bật (Circular Spotify Avatars)
+        if ((selectedFilter == HomeFilter.ALL || selectedFilter == HomeFilter.ARTISTS || selectedFilter == HomeFilter.FAVORITES) && displayArtists.isNotEmpty()) {
+            item {
+                SectionHeader(if (starredData.artists.isNotEmpty()) "Nghệ sĩ yêu thích" else "Nghệ sĩ nổi bật")
+                Spacer(Modifier.height(10.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    items(displayArtists) { artist ->
+                        Column(
+                            modifier = Modifier
+                                .width(118.dp)
+                                .clickable { onOpenArtist(artist) },
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            CoverArtBox(
+                                url = client.getCoverArtUrl(artist.coverArtId, 300),
+                                contentDescription = artist.name,
+                                modifier = Modifier.size(112.dp).clip(CircleShape),
+                                fallbackIcon = Icons.Rounded.Person,
+                                fallbackGradient = listOf(Color(0xFF2B4C3B), Color(0xFF1A1A1A))
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                artist.name,
+                                color = SpotifyTextPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text("Nghệ sĩ", color = SpotifyTextSecondary, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Bài hát yêu thích (Starred Songs)
+        if ((selectedFilter == HomeFilter.ALL || selectedFilter == HomeFilter.FAVORITES) && starredData.songs.isNotEmpty()) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SectionHeader("Bài hát yêu thích")
+                    TextButton(onClick = onOpenLikedSongs) {
+                        Text("Xem tất cả", color = SpotifyTextSecondary, fontSize = 12.sp)
+                    }
+                }
+            }
+            itemsIndexed(starredData.songs.take(6)) { idx, song ->
+                SongRowItem(
+                    song = song,
+                    coverUrl = client.getCoverArtUrl(song.coverArtId, 200),
+                    isPlayingThis = song.id == currentSongId,
+                    onClick = { onPlaySong(starredData.songs, idx) }
+                )
+            }
+        }
+
+        // 5. Playlist của bạn
+        if (selectedFilter == HomeFilter.ALL && playlists.isNotEmpty()) {
+            item {
+                SectionHeader("Playlist của bạn")
+                Spacer(Modifier.height(10.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(playlists) { pl ->
+                        Column(
+                            modifier = Modifier
+                                .width(136.dp)
+                                .clickable { onOpenPlaylist(pl) }
+                        ) {
+                            CoverArtBox(
+                                url = client.getCoverArtUrl(pl.coverArtId, 400),
+                                contentDescription = pl.name,
+                                modifier = Modifier.size(136.dp).clip(RoundedCornerShape(8.dp)),
+                                fallbackIcon = Icons.Rounded.QueueMusic,
+                                fallbackGradient = listOf(Color(0xFF1E3A5F), Color(0xFF151515))
+                            )
+                            Spacer(Modifier.height(7.dp))
+                            Text(
+                                pl.name,
+                                color = SpotifyTextPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text("${pl.songCount} bài hát", color = SpotifyTextSecondary, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 6. Album mới thêm
+        if (selectedFilter == HomeFilter.ALL && newestAlbums.isNotEmpty()) {
+            item {
+                SectionHeader("Album mới thêm")
+                Spacer(Modifier.height(10.dp))
+                AlbumCarousel(client, newestAlbums, onOpenAlbum)
+            }
+        }
+
+        // 7. Gợi ý nghe nhanh
+        if (selectedFilter == HomeFilter.ALL && randomSongs.isNotEmpty()) {
+            item {
+                SectionHeader("Gợi ý nghe nhanh")
+            }
+            itemsIndexed(randomSongs) { idx, song ->
+                SongRowItem(
+                    song = song,
+                    coverUrl = client.getCoverArtUrl(song.coverArtId, 200),
+                    isPlayingThis = song.id == currentSongId,
+                    onClick = { onPlaySong(randomSongs, idx) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionHeader(title: String) {
+    Text(
+        title,
+        style = MaterialTheme.typography.titleLarge,
+        color = SpotifyTextPrimary
+    )
+}
+
+@Composable
+private fun AlbumCarousel(
+    client: SubsonicClient,
+    albums: List<AlbumItem>,
+    onOpenAlbum: (AlbumItem) -> Unit
+) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(albums) { al ->
+            Column(
+                modifier = Modifier
+                    .width(136.dp)
+                    .clickable { onOpenAlbum(al) }
+            ) {
+                CoverArtBox(
+                    url = client.getCoverArtUrl(al.coverArtId, 400),
+                    contentDescription = al.name,
+                    modifier = Modifier.size(136.dp).clip(RoundedCornerShape(8.dp)),
+                    fallbackIcon = Icons.Rounded.Album
+                )
+                Spacer(Modifier.height(7.dp))
+                Text(
+                    al.name,
+                    color = SpotifyTextPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    al.artist,
+                    color = SpotifyTextSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchTab(
+    client: SubsonicClient,
+    currentSongId: String?,
+    onPlaySong: (List<Song>, Int) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<Song>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    fun doSearch() {
+        val q = query.trim()
+        if (q.isEmpty()) return
+        scope.launch {
+            searching = true
+            results = client.searchOnline(q)
+            searching = false
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+        Text("Tìm kiếm", style = MaterialTheme.typography.headlineMedium, color = SpotifyTextPrimary)
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = { Text("Bạn muốn nghe gì? (YouTube / YTM / HDD)...") },
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { query = "" }) {
+                        Icon(Icons.Rounded.Clear, contentDescription = "Xóa")
+                    }
+                }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { doSearch() }),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(10.dp))
+        Button(
+            onClick = { doSearch() },
+            shape = RoundedCornerShape(20.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen),
+            modifier = Modifier.align(Alignment.End)
+        ) {
+            Text("Tìm ngay", color = Color.Black, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(12.dp))
+
+        if (searching) {
+            Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = SpotifyGreen)
+            }
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                itemsIndexed(results) { idx, song ->
+                    SongRowItem(
+                        song = song,
+                        coverUrl = client.getCoverArtUrl(song.coverArtId, 200),
+                        isPlayingThis = song.id == currentSongId,
+                        onClick = { onPlaySong(results, idx) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryTab(
+    client: SubsonicClient,
+    playlists: List<PlaylistItem>,
+    starredData: StarredData,
+    allArtists: List<ArtistItem>,
+    newestAlbums: List<AlbumItem>,
+    currentSongId: String?,
+    onOpenPlaylist: (PlaylistItem) -> Unit,
+    onOpenAlbum: (AlbumItem) -> Unit,
+    onOpenArtist: (ArtistItem) -> Unit,
+    onOpenLikedSongs: () -> Unit,
+    onPlaySong: (List<Song>, Int) -> Unit
+) {
+    var filter by remember { mutableStateOf(LibraryFilter.PLAYLISTS) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Text("Thư viện", style = MaterialTheme.typography.headlineMedium, color = SpotifyTextPrimary)
+            Spacer(Modifier.height(12.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(LibraryFilter.entries) { f ->
+                    val selected = filter == f
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(if (selected) SpotifyGreen else SpotifySurfaceLight)
+                            .clickable { filter = f }
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            f.label,
+                            color = if (selected) Color.Black else SpotifyTextPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            }
+        }
+
+        when (filter) {
+            LibraryFilter.PLAYLISTS -> {
+                item {
+                    // Spotify Liked Songs special pinned card
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(SpotifySurface)
+                            .clickable { onOpenLikedSongs() }
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(58.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Brush.linearGradient(listOf(Color(0xFF450AF5), Color(0xFFC4EFD9)))),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.Favorite, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Bài hát đã thích", color = SpotifyTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                            Text("Danh sách yêu thích • ${starredData.songs.size} bài hát", color = SpotifyTextSecondary, fontSize = 13.sp)
+                        }
+                    }
+                }
+                items(playlists) { pl ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(SpotifySurface)
+                            .clickable { onOpenPlaylist(pl) }
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CoverArtBox(
+                            url = client.getCoverArtUrl(pl.coverArtId, 200),
+                            contentDescription = pl.name,
+                            modifier = Modifier.size(58.dp).clip(RoundedCornerShape(8.dp)),
+                            fallbackIcon = Icons.Rounded.QueueMusic,
+                            fallbackGradient = listOf(Color(0xFF1E3A5F), Color(0xFF151515))
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(pl.name, color = SpotifyTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                            Text("Playlist • ${pl.songCount} bài hát", color = SpotifyTextSecondary, fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
+            LibraryFilter.LIKED -> {
+                if (starredData.songs.isEmpty()) {
+                    item {
+                        Text(
+                            "Chưa có bài hát yêu thích nào. Hãy bấm biểu tượng trái tim trong trình phát để lưu bài hát!",
+                            color = SpotifyTextSecondary,
+                            fontSize = 14.sp
+                        )
+                    }
+                } else {
+                    itemsIndexed(starredData.songs) { idx, song ->
+                        SongRowItem(
+                            song = song,
+                            coverUrl = client.getCoverArtUrl(song.coverArtId, 200),
+                            isPlayingThis = song.id == currentSongId,
+                            onClick = { onPlaySong(starredData.songs, idx) }
+                        )
+                    }
+                }
+            }
+            LibraryFilter.ARTISTS -> {
+                val artistsToShow = if (starredData.artists.isNotEmpty()) starredData.artists else allArtists
+                items(artistsToShow) { ar ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(SpotifySurface)
+                            .clickable { onOpenArtist(ar) }
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CoverArtBox(
+                            url = client.getCoverArtUrl(ar.coverArtId, 200),
+                            contentDescription = ar.name,
+                            modifier = Modifier.size(56.dp).clip(CircleShape),
+                            fallbackIcon = Icons.Rounded.Person
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(ar.name, color = SpotifyTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                            Text("Nghệ sĩ • ${ar.albumCount} album", color = SpotifyTextSecondary, fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
+            LibraryFilter.ALBUMS -> {
+                val albumsToShow = if (starredData.albums.isNotEmpty()) starredData.albums else newestAlbums
+                items(albumsToShow) { al ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(SpotifySurface)
+                            .clickable { onOpenAlbum(al) }
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CoverArtBox(
+                            url = client.getCoverArtUrl(al.coverArtId, 200),
+                            contentDescription = al.name,
+                            modifier = Modifier.size(58.dp).clip(RoundedCornerShape(8.dp)),
+                            fallbackIcon = Icons.Rounded.Album
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(al.name, color = SpotifyTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(al.artist, color = SpotifyTextSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SongListDetailScreen(
+    title: String,
+    subtitle: String?,
+    songs: List<Song>,
+    isLoading: Boolean,
+    client: SubsonicClient,
+    currentSongId: String?,
+    onBack: () -> Unit,
+    onPlaySong: (Int) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        TopAppBar(
+            title = {
+                Column {
+                    Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(subtitle, color = SpotifyTextSecondary, fontSize = 12.sp, maxLines = 1)
+                    }
+                }
+            },
+            navigationIcon = {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.Rounded.ArrowBack, contentDescription = "Quay lại")
+                }
+            },
+            actions = {
+                if (songs.isNotEmpty()) {
+                    TextButton(onClick = { onPlaySong(0) }) {
+                        Text("PHÁT TẤT CẢ", color = SpotifyGreen, fontWeight = FontWeight.Bold)
+                    }
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = SpotifyBg,
+                titleContentColor = SpotifyTextPrimary,
+                navigationIconContentColor = SpotifyTextPrimary
+            )
+        )
+        if (isLoading) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = SpotifyGreen)
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                itemsIndexed(songs) { idx, song ->
+                    SongRowItem(
+                        song = song,
+                        coverUrl = client.getCoverArtUrl(song.coverArtId, 200),
+                        isPlayingThis = song.id == currentSongId,
+                        onClick = { onPlaySong(idx) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SongRowItem(
+    song: Song,
+    coverUrl: String?,
+    isPlayingThis: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp, horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        CoverArtBox(
+            url = coverUrl,
+            contentDescription = song.title,
+            modifier = Modifier.size(52.dp).clip(RoundedCornerShape(6.dp))
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                song.title,
+                color = if (isPlayingThis) SpotifyGreen else SpotifyTextPrimary,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                song.artist,
+                color = SpotifyTextSecondary,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (song.durationSec > 0) {
+            Text(
+                formatTime(song.durationSec * 1000L),
+                color = SpotifyTextSecondary,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(start = 8.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun MiniPlayerBar(
+    client: SubsonicClient,
+    state: PlaybackUiState,
+    onClick: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit
+) {
+    val song = state.currentSong ?: return
+    val coverUrl = remember(song.coverArtId) { client.getCoverArtUrl(song.coverArtId, 300) }
+    val progress = if (state.durationMs > 0) (state.positionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF282828))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CoverArtBox(
+                url = coverUrl,
+                contentDescription = song.title,
+                modifier = Modifier.size(46.dp).clip(RoundedCornerShape(6.dp))
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    song.title,
+                    color = SpotifyTextPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    if (state.castDeviceName != null) "Loa: ${state.castDeviceName}" else song.artist,
+                    color = if (state.castDeviceName != null) SpotifyGreen else SpotifyTextSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            IconButton(onClick = onPlayPause) {
+                Icon(
+                    if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = "Phát/Tạm dừng",
+                    tint = SpotifyTextPrimary,
+                    modifier = Modifier.size(30.dp)
+                )
+            }
+            IconButton(onClick = onNext) {
+                Icon(
+                    Icons.Rounded.SkipNext,
+                    contentDescription = "Bài tiếp",
+                    tint = SpotifyTextPrimary,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+        }
+        // Subtle Spotify progress line at bottom of MiniPlayer
+        LinearProgressIndicator(
+            progress = { progress },
+            modifier = Modifier.fillMaxWidth().height(2.dp),
+            color = SpotifyTextPrimary,
+            trackColor = Color.White.copy(alpha = 0.15f)
+        )
+    }
+}
+
+@Composable
+private fun NowPlayingScreen(
+    client: SubsonicClient,
+    state: PlaybackUiState,
+    player: PlayerStateHolder,
+    onOpenSpeakers: () -> Unit,
+    onOpenQueue: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val song = state.currentSong ?: return
+    val isStarred = state.starredSongIds.contains(song.id)
+    var accentColor by remember { mutableStateOf(Color(0xFF2C2C2C)) }
+
+    LaunchedEffect(state.currentBitmap) {
+        val bmp = state.currentBitmap
+        if (bmp != null) {
+            val extracted = withContext(Dispatchers.Default) {
+                val p = Palette.from(bmp).generate()
+                p.getDarkVibrantColor(p.getMutedColor(0xFF2C2C2C.toInt()))
+            }
+            accentColor = Color(extracted)
+        }
+    }
+
+    val cfg = LocalConfiguration.current
+    val isLandscape = cfg.screenWidthDp > cfg.screenHeightDp
+
+    val artUrl = remember(song.coverArtId) { client.getCoverArtUrl(song.coverArtId, 600) }
+    val duration = state.durationMs.coerceAtLeast(1L)
+    var draggingPos by remember { mutableStateOf<Float?>(null) }
+    val sliderVal = draggingPos ?: (state.positionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(accentColor, SpotifyBg)))
+            .padding(horizontal = 24.dp, vertical = 16.dp)
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Top Bar
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = "Thu nhỏ",
+                        tint = SpotifyTextPrimary,
+                        modifier = Modifier.size(34.dp)
+                    )
+                }
+                Text(
+                    if (state.castDeviceName != null) state.castDeviceName.uppercase() else "ĐANG PHÁT TỪ MIRASONIC",
+                    color = if (state.castDeviceName != null) SpotifyGreen else SpotifyTextSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Row {
+                    IconButton(onClick = onOpenQueue) {
+                        Icon(Icons.Rounded.QueueMusic, contentDescription = "Hàng chờ", tint = SpotifyTextPrimary)
+                    }
+                    IconButton(onClick = onOpenSpeakers) {
+                        Icon(
+                            if (state.castDeviceName != null) Icons.Rounded.CastConnected else Icons.Rounded.Cast,
+                            contentDescription = "Chọn loa UPnP/DLNA",
+                            tint = if (state.castDeviceName != null) SpotifyGreen else SpotifyTextPrimary
+                        )
+                    }
+                }
+            }
+
+            if (isLandscape) {
+                Row(
+                    modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(32.dp)
+                ) {
+                    CoverArtBox(
+                        url = artUrl,
+                        contentDescription = song.title,
+                        modifier = Modifier
+                            .fillMaxHeight(0.86f)
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(16.dp))
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    song.title,
+                                    color = SpotifyTextPrimary,
+                                    fontSize = 26.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    song.artist,
+                                    color = SpotifyTextSecondary,
+                                    fontSize = 17.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(onClick = { player.toggleStar(client, song) }) {
+                                Icon(
+                                    if (isStarred) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                    contentDescription = "Yêu thích",
+                                    tint = if (isStarred) SpotifyGreen else SpotifyTextPrimary,
+                                    modifier = Modifier.size(30.dp)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(20.dp))
+                        SeekAndControls(
+                            sliderVal = sliderVal,
+                            positionMs = if (draggingPos != null) (draggingPos!! * duration).toLong() else state.positionMs,
+                            durationMs = state.durationMs,
+                            isPlaying = state.isPlaying,
+                            shuffleEnabled = state.shuffleEnabled,
+                            repeatMode = state.repeatMode,
+                            onValueChange = { draggingPos = it },
+                            onValueChangeFinished = {
+                                draggingPos?.let { player.seekTo((it * duration).toLong()) }
+                                draggingPos = null
+                            },
+                            onToggleShuffle = { player.toggleShuffle() },
+                            onPrevious = { player.previous() },
+                            onPlayPause = { player.togglePlayPause() },
+                            onNext = { player.next() },
+                            onCycleRepeat = { player.cycleRepeatMode() }
+                        )
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    CoverArtBox(
+                        url = artUrl,
+                        contentDescription = song.title,
+                        modifier = Modifier
+                            .fillMaxWidth(0.88f)
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                song.title,
+                                color = SpotifyTextPrimary,
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                song.artist,
+                                color = SpotifyTextSecondary,
+                                fontSize = 15.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        IconButton(onClick = { player.toggleStar(client, song) }) {
+                            Icon(
+                                if (isStarred) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                contentDescription = "Yêu thích",
+                                tint = if (isStarred) SpotifyGreen else SpotifyTextPrimary,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                    }
+                    SeekAndControls(
+                        sliderVal = sliderVal,
+                        positionMs = if (draggingPos != null) (draggingPos!! * duration).toLong() else state.positionMs,
+                        durationMs = state.durationMs,
+                        isPlaying = state.isPlaying,
+                        shuffleEnabled = state.shuffleEnabled,
+                        repeatMode = state.repeatMode,
+                        onValueChange = { draggingPos = it },
+                        onValueChangeFinished = {
+                            draggingPos?.let { player.seekTo((it * duration).toLong()) }
+                            draggingPos = null
+                        },
+                        onToggleShuffle = { player.toggleShuffle() },
+                        onPrevious = { player.previous() },
+                        onPlayPause = { player.togglePlayPause() },
+                        onNext = { player.next() },
+                        onCycleRepeat = { player.cycleRepeatMode() }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SeekAndControls(
+    sliderVal: Float,
+    positionMs: Long,
+    durationMs: Long,
+    isPlaying: Boolean,
+    shuffleEnabled: Boolean,
+    repeatMode: Int,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+    onToggleShuffle: () -> Unit,
+    onPrevious: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onCycleRepeat: () -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Slider(
+            value = sliderVal,
+            onValueChange = onValueChange,
+            onValueChangeFinished = onValueChangeFinished,
+            colors = SliderDefaults.colors(
+                thumbColor = SpotifyTextPrimary,
+                activeTrackColor = SpotifyTextPrimary,
+                inactiveTrackColor = Color.White.copy(alpha = 0.25f)
+            )
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(formatTime(positionMs), color = SpotifyTextSecondary, fontSize = 12.sp)
+            Text(formatTime(durationMs), color = SpotifyTextSecondary, fontSize = 12.sp)
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onToggleShuffle) {
+                Icon(
+                    Icons.Rounded.Shuffle,
+                    contentDescription = "Trộn bài",
+                    tint = if (shuffleEnabled) SpotifyGreen else SpotifyTextSecondary,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+            IconButton(onClick = onPrevious, modifier = Modifier.size(52.dp)) {
+                Icon(
+                    Icons.Rounded.SkipPrevious,
+                    contentDescription = "Bài trước",
+                    tint = SpotifyTextPrimary,
+                    modifier = Modifier.size(40.dp)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(68.dp)
+                    .clip(CircleShape)
+                    .background(SpotifyTextPrimary)
+                    .clickable(onClick = onPlayPause),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = "Phát/Tạm dừng",
+                    tint = Color.Black,
+                    modifier = Modifier.size(42.dp)
+                )
+            }
+            IconButton(onClick = onNext, modifier = Modifier.size(52.dp)) {
+                Icon(
+                    Icons.Rounded.SkipNext,
+                    contentDescription = "Bài tiếp",
+                    tint = SpotifyTextPrimary,
+                    modifier = Modifier.size(40.dp)
+                )
+            }
+            IconButton(onClick = onCycleRepeat) {
+                Icon(
+                    if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                    contentDescription = "Lặp lại",
+                    tint = if (repeatMode != Player.REPEAT_MODE_OFF) SpotifyGreen else SpotifyTextSecondary,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+        }
+    }
+}
+
+private fun formatTime(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val min = totalSec / 60
+    val sec = totalSec % 60
+    return "%02d:%02d".format(min, sec)
+}

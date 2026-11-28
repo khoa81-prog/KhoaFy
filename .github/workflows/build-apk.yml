@@ -1,0 +1,63 @@
+name: Build & Release KhoaFy APK
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Read app version
+        run: |
+          VERSION=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts)
+          echo "APP_VERSION=$VERSION" >> $GITHUB_ENV
+
+      - name: Download Be Vietnam Pro fonts
+        run: |
+          mkdir -p app/src/main/res/font
+          curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro/BeVietnamPro-Regular.ttf" -o app/src/main/res/font/be_vietnam_pro_regular.ttf
+          curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro/BeVietnamPro-Medium.ttf" -o app/src/main/res/font/be_vietnam_pro_medium.ttf
+          curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro/BeVietnamPro-SemiBold.ttf" -o app/src/main/res/font/be_vietnam_pro_semibold.ttf
+          curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro/BeVietnamPro-Bold.ttf" -o app/src/main/res/font/be_vietnam_pro_bold.ttf
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build Debug APK
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Rename APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk "KhoaFy-v${APP_VERSION}.apk"
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KhoaFy-v${{ env.APP_VERSION }}-APK
+          path: KhoaFy-v${{ env.APP_VERSION }}.apk
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.APP_VERSION }}
+          name: KhoaFy v${{ env.APP_VERSION }}
+          files: KhoaFy-v${{ env.APP_VERSION }}.apk
+          generate_release_notes: true
+          make_latest: true
