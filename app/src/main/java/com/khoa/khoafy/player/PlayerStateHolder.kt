@@ -20,6 +20,7 @@ import com.google.android.gms.cast.framework.SessionManagerListener
 import com.google.android.gms.common.images.WebImage
 import com.khoa.khoafy.data.AppSettings
 import com.khoa.khoafy.data.PrefsStore
+import com.khoa.khoafy.data.RemotePlayQueue
 import com.khoa.khoafy.data.Song
 import com.khoa.khoafy.data.SubsonicClient
 import kotlinx.coroutines.CoroutineScope
@@ -950,7 +951,7 @@ class PlayerStateHolder(
         }
     }
 
-    fun playQueue(client: SubsonicClient, songs: List<Song>, startIndex: Int) {
+    fun playQueue(client: SubsonicClient, songs: List<Song>, startIndex: Int, startPosMs: Long = 0L) {
         activeClient = client
         queueSongs = songs.toMutableList()
         val targetSong = songs.getOrNull(startIndex) ?: return
@@ -994,12 +995,12 @@ class PlayerStateHolder(
                     positionMs = 0L,
                     durationMs = targetSong.durationSec * 1000L
                 )
-                loadSongOnCast(client, targetSong, 0L)
+                loadSongOnCast(client, targetSong, startPosMs)
             }
             return
         }
 
-        playQueueLocal(client, songs, startIndex, 0L)
+        playQueueLocal(client, songs, startIndex, startPosMs)
     }
 
     private fun playQueueLocal(client: SubsonicClient, songs: List<Song>, startIndex: Int, startPosMs: Long) {
