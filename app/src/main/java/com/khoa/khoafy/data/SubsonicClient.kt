@@ -62,10 +62,13 @@ class SubsonicClient(val config: ServerConfig) {
         return buildUrlMulti(endpoint, extraParams.entries.map { it.key to it.value })
     }
 
-    fun getStreamUrl(songId: String, maxBitRateKbps: Int = 0): String {
+    fun getStreamUrl(songId: String, maxBitRateKbps: Int = 0, isPreload: Boolean = false): String {
         val params = mutableMapOf("id" to songId)
         if (maxBitRateKbps > 0) {
             params["maxBitRate"] = maxBitRateKbps.toString()
+        }
+        if (isPreload) {
+            params["preload"] = "1"
         }
         return buildUrl("stream.view", params)
     }

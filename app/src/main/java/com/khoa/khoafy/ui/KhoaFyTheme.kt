@@ -6,7 +6,16 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -42,11 +51,58 @@ enum class AppThemeColor(
 }
 
 val LocalAccentColor = staticCompositionLocalOf { DefaultAccentGreen }
+val LocalLiquidGlass = staticCompositionLocalOf { false }
 
 // Reactive primary accent color used across the entire KhoaFy UI
 val SpotifyGreen: Color
     @Composable
     get() = LocalAccentColor.current
+
+val isLiquidGlass: Boolean
+    @Composable
+    get() = LocalLiquidGlass.current
+
+/**
+ * Apple iOS 26-inspired Liquid Glass surface:
+ * layered translucent base + specular top-to-bottom sheen + luminous rim border.
+ */
+fun Modifier.liquidGlassSurface(
+    shape: Shape,
+    tintColor: Color = Color(0xFF14181F),
+    tintWeight: Float = 0.0f,
+    accentGlow: Color = Color.Transparent,
+    baseAlpha: Float = 0.72f,
+    borderWidth: Dp = 1.dp
+): Modifier {
+    val blendedBase = if (tintWeight > 0f && accentGlow != Color.Transparent) {
+        lerp(tintColor, accentGlow, tintWeight)
+    } else {
+        tintColor
+    }
+    return this
+        .clip(shape)
+        .background(blendedBase.copy(alpha = baseAlpha))
+        .background(
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.16f),
+                    Color.White.copy(alpha = 0.04f),
+                    Color.White.copy(alpha = 0.08f)
+                )
+            )
+        )
+        .border(
+            width = borderWidth,
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.42f),
+                    Color.White.copy(alpha = 0.14f),
+                    Color.White.copy(alpha = 0.24f)
+                )
+            ),
+            shape = shape
+        )
+}
 
 val BeVietnamPro = FontFamily(
     Font(R.font.be_vietnam_pro_regular, FontWeight.Normal),
@@ -73,19 +129,23 @@ private val KhoaFyTypography = Typography(
 @Composable
 fun KhoaFyTheme(
     accentColor: Color = DefaultAccentGreen,
+    liquidGlass: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val colors = darkColorScheme(
         primary = accentColor,
         onPrimary = Color.Black,
-        background = SpotifyBg,
+        background = if (liquidGlass) Color(0xFF070A0D) else SpotifyBg,
         onBackground = SpotifyTextPrimary,
-        surface = SpotifySurface,
+        surface = if (liquidGlass) Color(0xFF12161C) else SpotifySurface,
         onSurface = SpotifyTextPrimary,
-        surfaceVariant = SpotifySurfaceLight,
+        surfaceVariant = if (liquidGlass) Color(0xFF1E242D) else SpotifySurfaceLight,
         onSurfaceVariant = SpotifyTextSecondary
     )
-    CompositionLocalProvider(LocalAccentColor provides accentColor) {
+    CompositionLocalProvider(
+        LocalAccentColor provides accentColor,
+        LocalLiquidGlass provides liquidGlass
+    ) {
         MaterialTheme(
             colorScheme = colors,
             typography = KhoaFyTypography,

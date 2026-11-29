@@ -919,7 +919,7 @@ class PlayerStateHolder(
         val targets = upcomingIndices.mapNotNull { idx ->
             val song = queueSongs.getOrNull(idx) ?: return@mapNotNull null
             Triple(
-                client.getStreamUrl(song.id, bitrate),
+                client.getStreamUrl(song.id, bitrate, isPreload = true),
                 AudioCacheManager.cacheKey(song.id, bitrate),
                 song.isLossless && bitrate == 0
             )
