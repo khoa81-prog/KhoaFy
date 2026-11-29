@@ -1,9 +1,10 @@
-# KhoaFy v1.4.0 (Liquid Glass UI Mode + Liquid Glass App Icon + Preload History Fix)
+# KhoaFy v1.4.1 (Full Liquid Glass Now Playing & Queue + Waveform Seekbar Option)
 
-## Nâng cấp trong v1.4.0
-- **Chế độ giao diện `Liquid Glass ✨` (chuyển đổi qua lại với `Cổ điển` trong Cài đặt)**:
-  - Thanh điều hướng nổi dạng viên thuốc kính lỏng xuyên sáng (Floating Glass Dock) có viền phản xạ ánh sáng 3D trên cả điện thoại và màn hình xe.
-  - MiniPlayer kính lỏng bo tròn nổi với ảnh bìa hình tròn, ánh sáng tán sắc theo màu chủ đạo (Theme) và thanh tiến trình phát sáng.
-  - Hiệu ứng quầng sáng nền đỉnh Trang chủ (Ambient Top Glow), nút thao tác và thẻ lọc danh mục bằng kính mờ.
-- **Độ mới App Icon phong cách Liquid Glass**: Biểu tượng đa lớp kính lỏng ngọc lục bảo với quầng phản xạ ánh sáng đỉnh, viền sáng khúc xạ và nốt nhạc trắng mờ nổi khối.
-- **Gắn cờ `&preload=1` cho luồng nạp trước**: Phối hợp với máy chủ Mirasonic để các bài nạp trước ngầm không bị ghi nhầm vào mục *Album nghe gần đây*.
+## Nâng cấp trong v1.4.1
+- **Phủ trọn bộ `Liquid Glass ✨` cho màn hình Đang phát & Hàng chờ phát (cả Điện thoại & Màn hình xe)**:
+  - Thanh công cụ đỉnh màn hình Đang phát chuyển sang các nút tròn kính lỏng xuyên sáng kèm thẻ tiêu đề kính mờ.
+  - Cụm nút điều khiển phát nhạc (Trộn bài / Lùi / Phát-Tạm dừng / Kế tiếp / Lặp lại) nằm gọn trong viên thuốc kính lỏng nổi với nút Play/Pause ánh kính tỏa sáng.
+  - Thanh kéo mở Hàng chờ phía dưới (điện thoại), khung Hàng chờ/Lời bài hát bên phải (màn hình xe), bảng `PortraitQueueSheet` và các dòng bài hát sắp tới đều đồng bộ chất liệu Liquid Glass.
+- **Tùy chọn thanh Seek Bar dạng sóng (`Thanh thẳng` | `Dạng sóng 〰️`) trong Cài đặt**:
+  - Cho phép chuyển đổi ngay trong *Cài đặt → Giao diện & Màu chủ đạo*.
+  - Thanh sóng 52 cột bo tròn riêng theo từng bài hát, hỗ trợ chạm tua và vuốt kéo mượt mà.

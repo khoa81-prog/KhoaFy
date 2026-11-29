@@ -50,7 +50,8 @@ data class AppSettings(
     val eqPreset: String = "flat",
     val eqBandsDb: List<Int> = listOf(0, 0, 0, 0, 0),
     val themeId: String = "green",
-    val liquidGlass: Boolean = false
+    val liquidGlass: Boolean = false,
+    val waveformSeekBar: Boolean = false
 )
 
 data class HomeCacheSnapshot(

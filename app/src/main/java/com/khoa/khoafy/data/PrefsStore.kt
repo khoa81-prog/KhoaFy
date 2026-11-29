@@ -53,6 +53,7 @@ class PrefsStore(context: Context) {
             .putString("eq_bands_db", settings.eqBandsDb.joinToString(","))
             .putString("theme_id", settings.themeId)
             .putBoolean("liquid_glass_ui", settings.liquidGlass)
+            .putBoolean("waveform_seek_bar", settings.waveformSeekBar)
             .apply()
     }
 
@@ -83,7 +84,8 @@ class PrefsStore(context: Context) {
             eqPreset = prefs.getString("eq_preset", "flat") ?: "flat",
             eqBandsDb = parsedBands,
             themeId = prefs.getString("theme_id", "green") ?: "green",
-            liquidGlass = prefs.getBoolean("liquid_glass_ui", false)
+            liquidGlass = prefs.getBoolean("liquid_glass_ui", false),
+            waveformSeekBar = prefs.getBoolean("waveform_seek_bar", false)
         )
     }
 

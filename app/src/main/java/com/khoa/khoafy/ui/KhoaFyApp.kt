@@ -7,6 +7,12 @@ import android.content.Intent
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import kotlin.math.abs
+import kotlin.math.sin
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -145,6 +151,97 @@ fun CoverArtBox(
 }
 
 // Sleek Spotify-style Progress Seek Bar (crisp white dot + thin rounded track)
+@Composable
+fun WaveformSeekBar(
+    value: Float,
+    songId: String,
+    accentColor: Color,
+    glassMode: Boolean,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val clamped = value.coerceIn(0f, 1f)
+    val barCount = 52
+    val barHeights = remember(songId) {
+        val seed = songId.hashCode().toLong()
+        List(barCount) { idx ->
+            val pos = idx.toFloat() / (barCount - 1).coerceAtLeast(1)
+            // Natural musical envelope: softer intro/outro, energetic mid-track
+            val env = (0.36f + 0.64f * sin(pos * Math.PI).toFloat()).coerceIn(0.32f, 1f)
+            val h = abs(((seed * 1103515245L + idx * 1234567L) xor (idx * 2654435761L)) % 1000L).toFloat() / 1000f
+            val wave = 0.28f + 0.72f * (0.55f * h + 0.45f * abs(sin(idx * 0.62f + (seed % 17))).toFloat())
+            (wave * env).coerceIn(0.18f, 1.0f)
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(38.dp)
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                    onValueChange(frac)
+                    onValueChangeFinished()
+                }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragEnd = { onValueChangeFinished() },
+                    onDragCancel = { onValueChangeFinished() },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        val frac = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        onValueChange(frac)
+                    }
+                )
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            if (w <= 0f || h <= 0f) return@Canvas
+            val step = w / barCount
+            val barWidth = (step * 0.56f).coerceAtLeast(2.2f)
+            val radius = CornerRadius(barWidth / 2f, barWidth / 2f)
+            val activeX = clamped * w
+
+            for (i in 0 until barCount) {
+                val cx = i * step + step * 0.5f
+                val left = cx - barWidth / 2f
+                val barH = (h * 0.86f * barHeights[i]).coerceAtLeast(barWidth)
+                val top = (h - barH) / 2f
+                val isPlayed = cx <= activeX
+
+                val color = when {
+                    isPlayed && glassMode -> lerp(Color.White, accentColor, 0.55f)
+                    isPlayed -> accentColor
+                    glassMode -> Color.White.copy(alpha = 0.28f)
+                    else -> Color.White.copy(alpha = 0.24f)
+                }
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(left, top),
+                    size = Size(barWidth, barH),
+                    cornerRadius = radius
+                )
+            }
+
+            // Crisp luminous playhead cursor
+            val headW = (barWidth * 1.15f).coerceAtLeast(3.2f)
+            val headX = activeX.coerceIn(headW / 2f, w - headW / 2f)
+            drawRoundRect(
+                color = Color.White,
+                topLeft = Offset(headX - headW / 2f, h * 0.06f),
+                size = Size(headW, h * 0.88f),
+                cornerRadius = CornerRadius(headW / 2f, headW / 2f)
+            )
+        }
+    }
+}
+
 @Composable
 fun SpotifySeekBar(
     value: Float,
@@ -1203,7 +1300,45 @@ fun SettingsScreen(
                         }
                     }
 
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        if (isEnLang) "Seek Bar Style" else "Kiểu thanh tua nhạc (Seek Bar)",
+                        color = SpotifyTextSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        val seekStyles = listOf(
+                            false to (if (isEnLang) "Classic Line" else "Thanh thẳng"),
+                            true to (if (isEnLang) "Waveform 〰️" else "Dạng sóng 〰️")
+                        )
+                        seekStyles.forEach { (isWave, lbl) ->
+                            val isSel = state.settings.waveformSeekBar == isWave
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (isSel) SpotifyGreen else SpotifySurfaceLight)
+                                    .clickable {
+                                        player.updateSettings(state.settings.copy(waveformSeekBar = isWave))
+                                    }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    lbl,
+                                    color = if (isSel) Color.Black else SpotifyTextPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(6.dp))
                     val activeTheme = AppThemeColor.fromId(state.settings.themeId)
                     Text(
                         if (isEnLang) activeTheme.nameEn else activeTheme.nameVi,
@@ -1731,7 +1866,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.4.0", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.4.1", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -1878,18 +2013,34 @@ fun QueueListContent(
                     }
                 },
                 content = {
+                    val glassQueue = isLiquidGlass
+                    val rowShape = RoundedCornerShape(if (glassQueue) 14.dp else 10.dp)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(rowBg)
                             .then(
-                                if (isDragging) {
-                                    Modifier.border(1.5.dp, SpotifyGreen, RoundedCornerShape(10.dp))
-                                } else if (idx == state.currentIndex) {
-                                    Modifier.border(1.dp, SpotifyGreen.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                if (glassQueue && !isPlayed) {
+                                    Modifier.liquidGlassSurface(
+                                        shape = rowShape,
+                                        tintColor = rowBg,
+                                        tintWeight = if (idx == state.currentIndex) 0.22f else 0.0f,
+                                        accentGlow = SpotifyGreen,
+                                        baseAlpha = if (idx == state.currentIndex) 0.80f else 0.56f,
+                                        borderWidth = if (isDragging) 1.5.dp else if (idx == state.currentIndex) 1.2.dp else 0.8.dp
+                                    )
                                 } else {
                                     Modifier
+                                        .clip(rowShape)
+                                        .background(rowBg)
+                                        .then(
+                                            if (isDragging) {
+                                                Modifier.border(1.5.dp, SpotifyGreen, rowShape)
+                                            } else if (idx == state.currentIndex) {
+                                                Modifier.border(1.dp, SpotifyGreen.copy(alpha = 0.45f), rowShape)
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
                                 }
                             )
                             .clickable(enabled = draggingIndex == null) { onJump(idx) }
@@ -5083,10 +5234,15 @@ private fun PortraitQueueSheet(
     val currentSong = state.currentSong
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
+    val glassMode = isLiquidGlass
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = lerp(Color(0xFF121212), accentColor, 0.20f),
+        containerColor = if (glassMode) {
+            lerp(Color(0xFF0C1118), accentColor, 0.22f).copy(alpha = 0.94f)
+        } else {
+            lerp(Color(0xFF121212), accentColor, 0.20f)
+        },
         contentColor = SpotifyTextPrimary
     ) {
         Column(
@@ -5100,8 +5256,22 @@ private fun PortraitQueueSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color.Black.copy(alpha = 0.28f))
+                        .then(
+                            if (glassMode) {
+                                Modifier.liquidGlassSurface(
+                                    shape = RoundedCornerShape(18.dp),
+                                    tintColor = Color(0xFF10161F),
+                                    tintWeight = 0.20f,
+                                    accentGlow = accentColor,
+                                    baseAlpha = 0.72f,
+                                    borderWidth = 1.0.dp
+                                )
+                            } else {
+                                Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.Black.copy(alpha = 0.28f))
+                            }
+                        )
                         .clickable { onDismiss() }
                         .padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -5296,51 +5466,79 @@ private fun NowPlayingScreen(
             .padding(horizontal = if (isLandscape) 20.dp else 24.dp, vertical = 12.dp)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
+            val glassMode = isLiquidGlass
+            val topBtnMod = if (glassMode) {
+                Modifier
+                    .size(38.dp)
+                    .liquidGlassSurface(shape = CircleShape, tintColor = Color(0xFF10161E), baseAlpha = 0.52f, borderWidth = 0.9.dp)
+            } else {
+                Modifier
+            }
             // Top Bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                IconButton(onClick = onDismiss) {
+                IconButton(onClick = onDismiss, modifier = topBtnMod) {
                     Icon(
                         Icons.Rounded.KeyboardArrowDown,
                         contentDescription = "Minimize",
                         tint = SpotifyTextPrimary,
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(if (glassMode) 28.dp else 34.dp)
                     )
                 }
-                Text(
-                    topHeaderLabel,
-                    color = if (state.castDeviceName != null) SpotifyGreen else SpotifyTextSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.6.sp,
-                    maxLines = 1,
+                Box(
                     modifier = Modifier
                         .weight(1f)
                         .padding(horizontal = 8.dp)
-                        .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1500, velocity = 34.dp)
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                        .then(
+                            if (glassMode) {
+                                Modifier
+                                    .liquidGlassSurface(shape = RoundedCornerShape(18.dp), tintColor = Color(0xFF10161E), baseAlpha = 0.44f, borderWidth = 0.8.dp)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            } else {
+                                Modifier
+                            }
+                        )
+                ) {
+                    Text(
+                        topHeaderLabel,
+                        color = if (state.castDeviceName != null) SpotifyGreen else SpotifyTextSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.6.sp,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1500, velocity = 34.dp)
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(if (glassMode) 6.dp else 0.dp)
+                ) {
                     if (!isLandscape) {
-                        IconButton(onClick = { showLyricsPortrait = !showLyricsPortrait }) {
+                        IconButton(onClick = { showLyricsPortrait = !showLyricsPortrait }, modifier = topBtnMod) {
                             Icon(
                                 Icons.Rounded.Lyrics,
                                 contentDescription = str.lyricsTab,
-                                tint = if (showLyricsPortrait) SpotifyGreen else SpotifyTextPrimary
+                                tint = if (showLyricsPortrait) SpotifyGreen else SpotifyTextPrimary,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
-                    IconButton(onClick = onOpenSleepTimer) {
+                    IconButton(onClick = onOpenSleepTimer, modifier = topBtnMod) {
                         Icon(
                             Icons.Rounded.Bedtime,
                             contentDescription = str.sleepTimerTitle,
-                            tint = if (state.sleepTimerRemainingSec != 0) SpotifyGreen else SpotifyTextPrimary
+                            tint = if (state.sleepTimerRemainingSec != 0) SpotifyGreen else SpotifyTextPrimary,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                     // Download button available on both Phone (Portrait) & Car (Landscape)
                     IconButton(
+                        modifier = topBtnMod,
                         onClick = {
                             if (isDownloaded) {
                                 localToast = str.alreadyDownloadedMsg to false
@@ -5355,7 +5553,7 @@ private fun NowPlayingScreen(
                     ) {
                         if (isDownloading) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(18.dp),
                                 color = SpotifyGreen,
                                 strokeWidth = 2.dp
                             )
@@ -5363,15 +5561,17 @@ private fun NowPlayingScreen(
                             Icon(
                                 if (isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
                                 contentDescription = str.downloadLabel,
-                                tint = if (isDownloaded) SpotifyGreen else SpotifyTextPrimary
+                                tint = if (isDownloaded) SpotifyGreen else SpotifyTextPrimary,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
-                    IconButton(onClick = onOpenSpeakers) {
+                    IconButton(onClick = onOpenSpeakers, modifier = topBtnMod) {
                         Icon(
                             if (state.castDeviceName != null) Icons.Rounded.CastConnected else Icons.Rounded.Cast,
                             contentDescription = str.speakerDialogTitle,
-                            tint = if (state.castDeviceName != null) SpotifyGreen else SpotifyTextPrimary
+                            tint = if (state.castDeviceName != null) SpotifyGreen else SpotifyTextPrimary,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
@@ -5495,6 +5695,8 @@ private fun NowPlayingScreen(
                                 shuffleEnabled = state.shuffleEnabled,
                                 repeatMode = state.repeatMode,
                                 compact = true,
+                                songId = song.id,
+                                waveformMode = state.settings.waveformSeekBar,
                                 onValueChange = { draggingPos = it },
                                 onValueChangeFinished = {
                                     draggingPos?.let { player.seekTo((it * duration).toLong()) }
@@ -5514,8 +5716,22 @@ private fun NowPlayingScreen(
                         modifier = Modifier
                             .weight(0.53f)
                             .fillMaxHeight()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Color.Black.copy(alpha = 0.25f))
+                            .then(
+                                if (glassMode) {
+                                    Modifier.liquidGlassSurface(
+                                        shape = RoundedCornerShape(22.dp),
+                                        tintColor = Color(0xFF0E141B),
+                                        tintWeight = 0.16f,
+                                        accentGlow = accentColor,
+                                        baseAlpha = 0.58f,
+                                        borderWidth = 1.1.dp
+                                    )
+                                } else {
+                                    Modifier
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(Color.Black.copy(alpha = 0.25f))
+                                }
+                            )
                             .padding(12.dp)
                     ) {
                         Row(
@@ -5742,12 +5958,26 @@ private fun NowPlayingScreen(
                             onCycleRepeat = { player.cycleRepeatMode() }
                         )
                         Spacer(Modifier.height(10.dp))
-                        // YTM-style Bottom Swipe-Up Queue Handle
+                        // YTM / Liquid Glass Bottom Swipe-Up Queue Handle
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
-                                .background(Color.White.copy(alpha = 0.07f))
+                                .then(
+                                    if (glassMode) {
+                                        Modifier.liquidGlassSurface(
+                                            shape = RoundedCornerShape(24.dp),
+                                            tintColor = Color(0xFF10161E),
+                                            tintWeight = 0.16f,
+                                            accentGlow = accentColor,
+                                            baseAlpha = 0.65f,
+                                            borderWidth = 1.0.dp
+                                        )
+                                    } else {
+                                        Modifier
+                                            .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
+                                            .background(Color.White.copy(alpha = 0.07f))
+                                    }
+                                )
                                 .clickable { showQueueSheetPortrait = true }
                                 .pointerInput(Unit) {
                                     detectVerticalDragGestures(
@@ -5828,6 +6058,8 @@ private fun SeekAndControls(
     shuffleEnabled: Boolean,
     repeatMode: Int,
     compact: Boolean = false,
+    songId: String = "",
+    waveformMode: Boolean = false,
     onValueChange: (Float) -> Unit,
     onValueChangeFinished: () -> Unit,
     onToggleShuffle: () -> Unit,
@@ -5836,12 +6068,24 @@ private fun SeekAndControls(
     onNext: () -> Unit,
     onCycleRepeat: () -> Unit
 ) {
+    val glassMode = isLiquidGlass
     Column(modifier = Modifier.fillMaxWidth()) {
-        SpotifySeekBar(
-            value = sliderVal,
-            onValueChange = onValueChange,
-            onValueChangeFinished = onValueChangeFinished
-        )
+        if (waveformMode) {
+            WaveformSeekBar(
+                value = sliderVal,
+                songId = songId,
+                accentColor = SpotifyGreen,
+                glassMode = glassMode,
+                onValueChange = onValueChange,
+                onValueChangeFinished = onValueChangeFinished
+            )
+        } else {
+            SpotifySeekBar(
+                value = sliderVal,
+                onValueChange = onValueChange,
+                onValueChangeFinished = onValueChangeFinished
+            )
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
@@ -5849,9 +6093,24 @@ private fun SeekAndControls(
             Text(formatTime(positionMs), color = SpotifyTextSecondary, fontSize = 12.sp)
             Text(formatTime(durationMs), color = SpotifyTextSecondary, fontSize = 12.sp)
         }
-        Spacer(Modifier.height(if (compact) 4.dp else 10.dp))
+        Spacer(Modifier.height(if (compact) 6.dp else 12.dp))
+        val controlsRowMod = if (glassMode) {
+            Modifier
+                .fillMaxWidth()
+                .liquidGlassSurface(
+                    shape = RoundedCornerShape(36.dp),
+                    tintColor = Color(0xFF10161E),
+                    tintWeight = 0.14f,
+                    accentGlow = SpotifyGreen,
+                    baseAlpha = 0.62f,
+                    borderWidth = 1.1.dp
+                )
+                .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = if (compact) 6.dp else 8.dp)
+        } else {
+            Modifier.fillMaxWidth()
+        }
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = controlsRowMod,
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -5860,23 +6119,48 @@ private fun SeekAndControls(
                     Icons.Rounded.Shuffle,
                     contentDescription = "Trộn bài",
                     tint = if (shuffleEnabled) SpotifyGreen else SpotifyTextSecondary,
-                    modifier = Modifier.size(26.dp)
+                    modifier = Modifier.size(25.dp)
                 )
             }
-            IconButton(onClick = onPrevious, modifier = Modifier.size(if (compact) 44.dp else 52.dp)) {
+            IconButton(
+                onClick = onPrevious,
+                modifier = Modifier
+                    .size(if (compact) 44.dp else 52.dp)
+                    .then(
+                        if (glassMode) Modifier.liquidGlassSurface(shape = CircleShape, baseAlpha = 0.42f, borderWidth = 0.8.dp)
+                        else Modifier
+                    )
+            ) {
                 Icon(
                     Icons.Rounded.SkipPrevious,
                     contentDescription = "Bài trước",
                     tint = SpotifyTextPrimary,
-                    modifier = Modifier.size(if (compact) 32.dp else 40.dp)
+                    modifier = Modifier.size(if (compact) 30.dp else 36.dp)
                 )
             }
-            Box(
-                modifier = Modifier
+            val playMod = if (glassMode) {
+                Modifier
+                    .size(if (compact) 56.dp else 68.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.96f),
+                                lerp(Color.White, SpotifyGreen, 0.25f)
+                            )
+                        )
+                    )
+                    .border(1.4.dp, Color.White.copy(alpha = 0.85f), CircleShape)
+                    .clickable(onClick = onPlayPause)
+            } else {
+                Modifier
                     .size(if (compact) 54.dp else 68.dp)
                     .clip(CircleShape)
                     .background(SpotifyTextPrimary)
-                    .clickable(onClick = onPlayPause),
+                    .clickable(onClick = onPlayPause)
+            }
+            Box(
+                modifier = playMod,
                 contentAlignment = Alignment.Center
             ) {
                 if (isBuffering && !isPlaying) {
@@ -5894,12 +6178,20 @@ private fun SeekAndControls(
                     )
                 }
             }
-            IconButton(onClick = onNext, modifier = Modifier.size(if (compact) 44.dp else 52.dp)) {
+            IconButton(
+                onClick = onNext,
+                modifier = Modifier
+                    .size(if (compact) 44.dp else 52.dp)
+                    .then(
+                        if (glassMode) Modifier.liquidGlassSurface(shape = CircleShape, baseAlpha = 0.42f, borderWidth = 0.8.dp)
+                        else Modifier
+                    )
+            ) {
                 Icon(
                     Icons.Rounded.SkipNext,
                     contentDescription = "Bài tiếp",
                     tint = SpotifyTextPrimary,
-                    modifier = Modifier.size(if (compact) 32.dp else 40.dp)
+                    modifier = Modifier.size(if (compact) 30.dp else 36.dp)
                 )
             }
             IconButton(onClick = onCycleRepeat) {
@@ -5907,7 +6199,7 @@ private fun SeekAndControls(
                     if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                     contentDescription = "Lặp lại",
                     tint = if (repeatMode != Player.REPEAT_MODE_OFF) SpotifyGreen else SpotifyTextSecondary,
-                    modifier = Modifier.size(26.dp)
+                    modifier = Modifier.size(25.dp)
                 )
             }
         }
