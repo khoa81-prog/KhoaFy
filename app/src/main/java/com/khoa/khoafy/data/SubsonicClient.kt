@@ -6,6 +6,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import com.khoa.khoafy.player.AudioCacheManager
 import okhttp3.OkHttpClient
@@ -30,8 +31,12 @@ class SubsonicClient(val config: ServerConfig) {
         override fun sizeOf(key: String, value: ByteArray): Int = value.size
     }
 
+    // 10-minute RAM cache for Artist song lists so revisiting an artist is 0ms instant
+    private val artistSongsCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<Song>>>()
+
     fun clearArtCache() {
         artCache.evictAll()
+        artistSongsCache.clear()
     }
 
     fun getCachedCoverArtBytes(coverArtId: String?): ByteArray? {
@@ -272,45 +277,76 @@ class SubsonicClient(val config: ServerConfig) {
     }
 
     suspend fun getArtistSongs(artistId: String, artistName: String): List<Song> = runCatching {
-        val collected = LinkedHashMap<String, Song>()
-
-        // 1. Subsonic standard getTopSongs.view (if supported by Mirasonic)
-        if (artistName.isNotBlank()) {
-            runCatching {
-                val topSub = getJson("getTopSongs.view", mapOf("artist" to artistName, "count" to "50"))
-                val arr = topSub.optJSONObject("topSongs")?.optJSONArray("song")
-                parseSongs(arr)
-            }.getOrDefault(emptyList()).forEach { s ->
-                if (songMatchesArtist(s, artistName)) collected[s.id] = s
+        val cacheKey = "${artistId.trim().lowercase()}|${artistName.trim().lowercase()}"
+        val now = System.currentTimeMillis()
+        artistSongsCache[cacheKey]?.let { (ts, cachedList) ->
+            if (now - ts < 10 * 60 * 1000L && cachedList.isNotEmpty()) {
+                return@runCatching cachedList
             }
         }
 
-        // 2. Fetch artist albums via getArtist.view and strictly filter out other artists from compilation albums
-        if (artistId.isNotBlank()) {
-            runCatching {
-                val sub = getJson("getArtist.view", mapOf("id" to artistId))
-                val albums = parseAlbums(sub.optJSONObject("artist")?.optJSONArray("album"))
-                for (al in albums.take(10)) {
-                    val albumSongs = getAlbumSongs(al.id)
-                    albumSongs.forEach { s ->
-                        if (songMatchesArtist(s, artistName)) {
-                            collected[s.id] = s
-                        }
+        val collected = LinkedHashMap<String, Song>()
+
+        // 1. Fast path: getTopSongs.view (Mirasonic returns up to 50 HDD + YouTube Music tracks in ONE call!)
+        if (artistName.isNotBlank()) {
+            val topTracks = withTimeoutOrNull(7000L) {
+                runCatching {
+                    val topSub = getJson("getTopSongs.view", mapOf("artist" to artistName, "count" to "50"))
+                    val arr = topSub.optJSONObject("topSongs")?.optJSONArray("song")
+                    parseSongs(arr)
+                }.getOrDefault(emptyList())
+            }.orEmpty()
+            topTracks.forEach { s ->
+                if (songMatchesArtist(s, artistName)) collected[s.id] = s
+            }
+            // If strict match filtered too aggressively but server returned tracks, keep them
+            if (collected.isEmpty() && topTracks.isNotEmpty()) {
+                topTracks.forEach { collected[it.id] = it }
+            }
+        }
+
+        // 2. Only if getTopSongs returned fewer than 15 tracks, supplement in PARALLEL (never sequential 10-album loop!)
+        if (collected.size < 15) {
+            coroutineScope {
+                val dAlbums = async {
+                    if (artistId.isBlank()) return@async emptyList<Song>()
+                    withTimeoutOrNull(6500L) {
+                        runCatching {
+                            val sub = getJson("getArtist.view", mapOf("id" to artistId))
+                            val albums = parseAlbums(sub.optJSONObject("artist")?.optJSONArray("album"))
+                            // Skip virtual single-video YouTube albums (al_<11-char>) which trigger heavy Endless Radio on Mirasonic
+                            val realAlbums = albums.filterNot { al ->
+                                al.id.startsWith("pl_") ||
+                                    (al.id.startsWith("al_") && al.id.length == 14)
+                            }.ifEmpty { albums.take(2) }
+                            realAlbums.take(4).map { al ->
+                                async {
+                                    withTimeoutOrNull(3500L) { getAlbumSongs(al.id) }.orEmpty()
+                                }
+                            }.awaitAll().flatten()
+                        }.getOrDefault(emptyList())
+                    }.orEmpty()
+                }
+                val dSearch = async {
+                    if (artistName.isBlank()) return@async emptyList<Song>()
+                    withTimeoutOrNull(6000L) {
+                        searchOnline(artistName, songCount = 35)
+                    }.orEmpty()
+                }
+
+                (dAlbums.await() + dSearch.await()).forEach { s ->
+                    if (songMatchesArtist(s, artistName)) {
+                        collected[s.id] = s
                     }
                 }
             }
         }
 
-        // 3. Fallback / supplement via searchOnline strictly filtered to this exact artist
-        if (collected.size < 15 && artistName.isNotBlank()) {
-            searchOnline(artistName, songCount = 40).forEach { s ->
-                if (songMatchesArtist(s, artistName)) {
-                    collected[s.id] = s
-                }
-            }
+        val finalList = collected.values.toList()
+        if (finalList.isNotEmpty()) {
+            artistSongsCache[cacheKey] = now to finalList
         }
-
-        collected.values.toList()
+        finalList
     }.getOrDefault(emptyList())
 
     suspend fun getLyrics(song: Song): List<LyricLine> {
