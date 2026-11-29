@@ -586,7 +586,7 @@ class PlayerStateHolder(
             val nextVol = (_state.value.dlnaVolume + deltaPercent).coerceIn(0, 100)
             _state.value = _state.value.copy(
                 dlnaVolume = nextVol,
-                remoteVolumeHud = dlnaDev.friendlyName to nextVol,
+                remoteVolumeHud = dlnaDev.name to nextVol,
                 remoteVolumeHudSeq = _state.value.remoteVolumeHudSeq + 1
             )
             scope.launch {
