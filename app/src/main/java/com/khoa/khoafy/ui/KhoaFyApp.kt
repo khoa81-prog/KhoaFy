@@ -8,6 +8,7 @@ import android.content.Intent
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -2066,7 +2067,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.4.6", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.4.7", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -6082,7 +6083,12 @@ private fun NowPlayingScreen(
     val isStarred = state.starredSongIds.contains(song.id)
     val isDownloaded = state.downloadedSongIds.contains(song.id)
     val isDownloading = state.downloadingSongIds.contains(song.id)
-    var accentColor by remember { mutableStateOf(Color(0xFF2C2C2C)) }
+    var rawBackdropColor by remember { mutableStateOf(Color(0xFF1F2428)) }
+    val accentColor by animateColorAsState(
+        targetValue = rawBackdropColor,
+        animationSpec = tween(durationMillis = 750),
+        label = "now_playing_backdrop"
+    )
     var showLyricsPortrait by remember { mutableStateOf(false) }
     var showQueueSheetPortrait by remember { mutableStateOf(false) }
     var showAlbumInfoSheet by remember { mutableStateOf(false) }
@@ -6115,11 +6121,9 @@ private fun NowPlayingScreen(
     LaunchedEffect(state.currentBitmap) {
         val bmp = state.currentBitmap
         if (bmp != null) {
-            val extracted = withContext(Dispatchers.Default) {
-                val p = Palette.from(bmp).generate()
-                p.getDarkVibrantColor(p.getMutedColor(0xFF2C2C2C.toInt()))
+            rawBackdropColor = withContext(Dispatchers.Default) {
+                extractGentleBackdropColor(bmp)
             }
-            accentColor = Color(extracted)
         }
     }
 
@@ -6961,35 +6965,54 @@ private fun SeekAndControls(
  * Extracts the dominant background tone from album artwork and softens it in HSL
  * so the entire app theme stays calm, harmonious, and easy on the eyes.
  */
+private fun extractBaseCoverSwatchRgb(bmp: Bitmap): Int? {
+    val builder = Palette.from(bmp).maximumColorCount(16)
+    // Skip top 24% strip so the bright red YouTube / YTM badge in the top-right corner NEVER pollutes the theme color!
+    if (bmp.width > 16 && bmp.height > 16) {
+        val topCrop = (bmp.height * 0.24f).toInt().coerceIn(0, bmp.height - 4)
+        builder.setRegion(0, topCrop, bmp.width, bmp.height)
+    }
+    val palette = builder.generate()
+    val hsl = FloatArray(3)
+    fun swatchSat(sw: Palette.Swatch?): Float {
+        if (sw == null) return 0f
+        ColorUtils.colorToHSL(sw.rgb, hsl)
+        return hsl[1]
+    }
+    val chosen = listOf(
+        palette.dominantSwatch?.takeIf { swatchSat(it) >= 0.12f },
+        palette.mutedSwatch,
+        palette.darkMutedSwatch,
+        palette.lightMutedSwatch,
+        palette.vibrantSwatch,
+        palette.darkVibrantSwatch,
+        palette.dominantSwatch
+    ).firstOrNull { it != null }
+    return chosen?.rgb
+}
+
 private fun extractGentleCoverColor(bmp: Bitmap): Color {
     return runCatching {
-        val palette = Palette.from(bmp).maximumColorCount(16).generate()
+        val rgb = extractBaseCoverSwatchRgb(bmp) ?: return@runCatching DefaultAccentGreen
         val hsl = FloatArray(3)
-        fun swatchSat(sw: Palette.Swatch?): Float {
-            if (sw == null) return 0f
-            ColorUtils.colorToHSL(sw.rgb, hsl)
-            return hsl[1]
-        }
-        // Prefer the cover's dominant background swatch if it carries real color;
-        // otherwise fall back to muted / vibrant swatches so white/black sleeves still have hue.
-        val chosen = listOf(
-            palette.dominantSwatch?.takeIf { swatchSat(it) >= 0.14f },
-            palette.mutedSwatch,
-            palette.darkMutedSwatch,
-            palette.vibrantSwatch,
-            palette.darkVibrantSwatch,
-            palette.lightMutedSwatch,
-            palette.dominantSwatch
-        ).firstOrNull { it != null }
-
-        if (chosen == null) return@runCatching DefaultAccentGreen
-
-        ColorUtils.colorToHSL(chosen.rgb, hsl)
+        ColorUtils.colorToHSL(rgb, hsl)
         // Soften saturation & balance lightness for gentle, non-glaring dark UI readability
-        hsl[1] = hsl[1].coerceIn(0.28f, 0.56f)
+        hsl[1] = hsl[1].coerceIn(0.26f, 0.52f)
         hsl[2] = hsl[2].coerceIn(0.56f, 0.70f)
         Color(ColorUtils.HSLToColor(hsl))
     }.getOrDefault(DefaultAccentGreen)
+}
+
+private fun extractGentleBackdropColor(bmp: Bitmap): Color {
+    return runCatching {
+        val rgb = extractBaseCoverSwatchRgb(bmp) ?: return@runCatching Color(0xFF1F2428)
+        val hsl = FloatArray(3)
+        ColorUtils.colorToHSL(rgb, hsl)
+        // Same hue as outer app theme, deepened into a calm, rich Now Playing backdrop (never glaring!)
+        hsl[1] = hsl[1].coerceIn(0.18f, 0.42f)
+        hsl[2] = hsl[2].coerceIn(0.16f, 0.26f)
+        Color(ColorUtils.HSLToColor(hsl))
+    }.getOrDefault(Color(0xFF1F2428))
 }
 
 private fun formatTime(ms: Long): String {
