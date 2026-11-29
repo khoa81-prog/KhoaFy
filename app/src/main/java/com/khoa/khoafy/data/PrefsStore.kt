@@ -84,9 +84,9 @@ class PrefsStore(context: Context) {
             eqEnabled = prefs.getBoolean("eq_enabled", false),
             eqPreset = prefs.getString("eq_preset", "flat") ?: "flat",
             eqBandsDb = parsedBands,
-            themeId = prefs.getString("theme_id", "green") ?: "green",
-            liquidGlass = (prefs.getString("ui_style", null) ?: if (prefs.getBoolean("liquid_glass_ui", false)) "liquid_glass" else "classic") == "liquid_glass",
-            uiStyle = prefs.getString("ui_style", null) ?: if (prefs.getBoolean("liquid_glass_ui", false)) "liquid_glass" else "classic",
+            themeId = prefs.getString("theme_id", "cover_art") ?: "cover_art",
+            liquidGlass = (prefs.getString("ui_style", null) ?: if (prefs.getBoolean("liquid_glass_ui", false)) "liquid_glass" else "material_you") == "liquid_glass",
+            uiStyle = prefs.getString("ui_style", null) ?: if (prefs.getBoolean("liquid_glass_ui", false)) "liquid_glass" else "material_you",
             waveformSeekBar = prefs.getBoolean("waveform_seek_bar", false)
         )
     }

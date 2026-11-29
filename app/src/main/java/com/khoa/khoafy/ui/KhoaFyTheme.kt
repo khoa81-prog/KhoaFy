@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.khoa.khoafy.R
 
-val DefaultAccentGreen = Color(0xFF1DB954)
+val DefaultAccentGreen = Color(0xFF00BCD4)
 val LosslessGold = Color(0xFFF5C542)
 
 data class KhoaFyPalette(
@@ -40,8 +40,8 @@ data class KhoaFyPalette(
     val textSecondary: Color = Color(0xFFB3B3B3),
     val navBarBg: Color = Color(0xFF0E0E0E),
     val indicatorBg: Color = Color(0xFF282828),
-    val primaryContainer: Color = Color(0xFF1E3A2A),
-    val onPrimaryContainer: Color = Color(0xFFD7F9E3),
+    val primaryContainer: Color = Color(0xFF0E353B),
+    val onPrimaryContainer: Color = Color(0xFFB8F3F8),
     val outline: Color = Color(0xFF3A3A3A)
 )
 
@@ -60,12 +60,12 @@ enum class AppThemeColor(
     PINK("pink", "Hồng cánh sen", "Rose Pink", Color(0xFFEC4899));
 
     companion object {
-        fun fromId(id: String): AppThemeColor = entries.firstOrNull { it.id == id } ?: GREEN
+        fun fromId(id: String): AppThemeColor = entries.firstOrNull { it.id == id } ?: CYAN
     }
 }
 
 val LocalAccentColor = staticCompositionLocalOf { DefaultAccentGreen }
-val LocalUiStyle = staticCompositionLocalOf { "classic" }
+val LocalUiStyle = staticCompositionLocalOf { "material_you" }
 val LocalKhoaFyPalette = staticCompositionLocalOf { KhoaFyPalette() }
 
 // Reactive colors used across the entire KhoaFy UI (automatically adapt to Classic, Liquid Glass, Material You & Cover Art!)
@@ -182,8 +182,8 @@ private val KhoaFyTypography = Typography(
 @Composable
 fun KhoaFyTheme(
     accentColor: Color = DefaultAccentGreen,
-    themeId: String = "green",
-    uiStyle: String = "classic",
+    themeId: String = "cover_art",
+    uiStyle: String = "material_you",
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current

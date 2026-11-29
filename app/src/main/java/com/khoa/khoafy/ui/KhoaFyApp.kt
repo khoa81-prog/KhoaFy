@@ -1436,7 +1436,7 @@ fun SettingsScreen(
                         Row(
                             modifier = coverCardMod
                                 .clickable {
-                                    player.updateSettings(state.settings.copy(themeId = if (isCoverArt) "green" else "cover_art"))
+                                    player.updateSettings(state.settings.copy(themeId = if (isCoverArt) "cyan" else "cover_art"))
                                 }
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1475,7 +1475,7 @@ fun SettingsScreen(
                                     shape = RoundedCornerShape(14.dp)
                                 )
                                 .clickable {
-                                    player.updateSettings(state.settings.copy(themeId = if (isDyn) "green" else "dynamic"))
+                                    player.updateSettings(state.settings.copy(themeId = if (isDyn) "cyan" else "dynamic"))
                                 }
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -2067,7 +2067,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.4.7", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.4.8", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -2377,8 +2377,18 @@ fun KhoaFyApp(
     } else {
         AppThemeColor.fromId(playbackState.settings.themeId).color
     }
+    var visibleRemoteVolHud by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    LaunchedEffect(playbackState.remoteVolumeHudSeq) {
+        if (playbackState.remoteVolumeHudSeq > 0 && playbackState.remoteVolumeHud != null) {
+            visibleRemoteVolHud = playbackState.remoteVolumeHud
+            delay(1800)
+            visibleRemoteVolHud = null
+        }
+    }
+
     KhoaFyTheme(accentColor = activeAccent, themeId = playbackState.settings.themeId, uiStyle = playbackState.settings.uiStyle) {
     CompositionLocalProvider(LocalStrings provides strings) {
+        Box(modifier = Modifier.fillMaxSize()) {
         if (config == null) {
             LoginScreen(
                 onLoginSuccess = { cfg ->
@@ -2399,6 +2409,81 @@ fun KhoaFyApp(
                     config = null
                 }
             )
+        }
+
+        // Floating Hardware Volume HUD when adjusting Cast / DLNA speaker via phone volume buttons
+        val volHud = visibleRemoteVolHud
+        if (volHud != null) {
+            val (speakerName, volPct) = volHud
+            val hudMod = if (isLiquidGlass) {
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 14.dp, start = 20.dp, end = 20.dp)
+                    .widthIn(max = 340.dp)
+                    .liquidGlassSurface(
+                        shape = RoundedCornerShape(24.dp),
+                        tintColor = Color(0xFF101620),
+                        tintWeight = 0.20f,
+                        accentGlow = SpotifyGreen,
+                        baseAlpha = 0.84f,
+                        borderWidth = 1.1.dp
+                    )
+            } else {
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 14.dp, start = 20.dp, end = 20.dp)
+                    .widthIn(max = 340.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(SpotifySurface.copy(alpha = 0.96f))
+                    .border(1.dp, SpotifyGreen.copy(alpha = 0.45f), RoundedCornerShape(24.dp))
+            }
+            Column(
+                modifier = hudMod.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            Icons.Rounded.VolumeUp,
+                            contentDescription = null,
+                            tint = SpotifyGreen,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            speakerName,
+                            color = SpotifyTextPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        "${volPct}%",
+                        color = SpotifyGreen,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                }
+                LinearProgressIndicator(
+                    progress = { (volPct / 100f).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+                    color = SpotifyGreen,
+                    trackColor = SpotifySurfaceLight
+                )
+            }
+        }
         }
     }
     }

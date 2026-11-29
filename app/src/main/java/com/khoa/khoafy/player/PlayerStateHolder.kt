@@ -56,7 +56,9 @@ data class PlaybackUiState(
     val activeDlnaDevice: DlnaDevice? = null,
     val dlnaDevices: List<DlnaDevice> = emptyList(),
     val isScanningDlna: Boolean = false,
-    val dlnaVolume: Int = 50
+    val dlnaVolume: Int = 50,
+    val remoteVolumeHud: Pair<String, Int>? = null,
+    val remoteVolumeHudSeq: Int = 0
 )
 
 class PlayerStateHolder(
@@ -568,6 +570,44 @@ class PlayerStateHolder(
         scope.launch {
             dlnaManager.setVolume(dev, v)
         }
+    }
+
+    fun isRemoteCasting(): Boolean {
+        return _state.value.activeDlnaDevice != null || castSession != null
+    }
+
+    /**
+     * Maps physical phone Volume Up / Volume Down buttons directly to the active
+     * DLNA/UPnP speaker (e.g. Edifier MS50A) or Google Cast device.
+     */
+    fun adjustRemoteVolume(deltaPercent: Int): Boolean {
+        val dlnaDev = _state.value.activeDlnaDevice
+        if (dlnaDev != null) {
+            val nextVol = (_state.value.dlnaVolume + deltaPercent).coerceIn(0, 100)
+            _state.value = _state.value.copy(
+                dlnaVolume = nextVol,
+                remoteVolumeHud = dlnaDev.friendlyName to nextVol,
+                remoteVolumeHudSeq = _state.value.remoteVolumeHudSeq + 1
+            )
+            scope.launch {
+                dlnaManager.setVolume(dlnaDev, nextVol)
+            }
+            return true
+        }
+        val session = castSession
+        if (session != null) {
+            val curPct = runCatching { (session.volume * 100.0).toInt() }.getOrDefault(_state.value.dlnaVolume)
+            val nextPct = (curPct + deltaPercent).coerceIn(0, 100)
+            runCatching { session.setVolume(nextPct / 100.0) }
+            val devName = session.castDevice?.friendlyName ?: "Google Cast"
+            _state.value = _state.value.copy(
+                dlnaVolume = nextPct,
+                remoteVolumeHud = devName to nextPct,
+                remoteVolumeHudSeq = _state.value.remoteVolumeHudSeq + 1
+            )
+            return true
+        }
+        return false
     }
 
     private suspend fun loadSongOnDlna(device: DlnaDevice, client: SubsonicClient, song: Song) {
