@@ -1,6 +1,8 @@
 package com.khoa.khoafy.ui
 
 import android.os.Build
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.material3.MaterialTheme
@@ -9,6 +11,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,7 +68,7 @@ val LocalAccentColor = staticCompositionLocalOf { DefaultAccentGreen }
 val LocalUiStyle = staticCompositionLocalOf { "classic" }
 val LocalKhoaFyPalette = staticCompositionLocalOf { KhoaFyPalette() }
 
-// Reactive colors used across the entire KhoaFy UI (automatically adapt to Classic, Liquid Glass, and Material You!)
+// Reactive colors used across the entire KhoaFy UI (automatically adapt to Classic, Liquid Glass, Material You & Cover Art!)
 val SpotifyGreen: Color
     @Composable
     get() = LocalAccentColor.current
@@ -184,7 +187,14 @@ fun KhoaFyTheme(
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
+    val smoothSeed by animateColorAsState(
+        targetValue = accentColor,
+        animationSpec = tween(durationMillis = 750),
+        label = "khoafy_seed_color"
+    )
+
     val useDynamicWallpaper = (uiStyle == "material_you" && themeId == "dynamic" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+    val isCoverArtTheme = (themeId == "cover_art")
 
     val (colorScheme, resolvedAccent, palette) = when {
         useDynamicWallpaper -> {
@@ -204,25 +214,25 @@ fun KhoaFyTheme(
             Triple(dyn, dyn.primary, pal)
         }
         uiStyle == "material_you" -> {
-            // Synthesized Material 3 Tonal Dark Palette harmonized with the user's selected seed color
-            val pastelPrimary = lerp(accentColor, Color.White, 0.34f)
-            val tonalBg = lerp(Color(0xFF101318), accentColor, 0.06f)
-            val tonalSurface = lerp(Color(0xFF191D24), accentColor, 0.11f)
-            val tonalSurfaceHigh = lerp(Color(0xFF232933), accentColor, 0.16f)
-            val tonalNav = lerp(Color(0xFF151920), accentColor, 0.10f)
-            val tonalIndicator = lerp(Color(0xFF222834), accentColor, 0.28f)
-            val tonalPrimaryCont = lerp(Color(0xFF1D2430), accentColor, 0.42f)
-            val tonalOnPrimaryCont = lerp(accentColor, Color.White, 0.80f)
-            val tonalOutline = lerp(Color(0xFF444A58), accentColor, 0.22f)
-            val tonalOnBg = lerp(Color.White, accentColor, 0.04f)
-            val tonalSecondaryText = lerp(Color(0xFFC2C6D1), accentColor, 0.14f)
+            // Synthesized Material 3 Tonal Dark Palette harmonized gently with cover art or selected seed
+            val pastelPrimary = if (isCoverArtTheme) lerp(smoothSeed, Color.White, 0.24f) else lerp(smoothSeed, Color.White, 0.34f)
+            val tonalBg = lerp(Color(0xFF0E1116), smoothSeed, if (isCoverArtTheme) 0.10f else 0.06f)
+            val tonalSurface = lerp(Color(0xFF171B22), smoothSeed, if (isCoverArtTheme) 0.16f else 0.11f)
+            val tonalSurfaceHigh = lerp(Color(0xFF212731), smoothSeed, if (isCoverArtTheme) 0.22f else 0.16f)
+            val tonalNav = lerp(Color(0xFF13171E), smoothSeed, if (isCoverArtTheme) 0.14f else 0.10f)
+            val tonalIndicator = lerp(Color(0xFF202632), smoothSeed, 0.30f)
+            val tonalPrimaryCont = lerp(Color(0xFF1B222D), smoothSeed, 0.40f)
+            val tonalOnPrimaryCont = lerp(smoothSeed, Color.White, 0.82f)
+            val tonalOutline = lerp(Color(0xFF424856), smoothSeed, 0.24f)
+            val tonalOnBg = lerp(Color.White, smoothSeed, 0.05f)
+            val tonalSecondaryText = lerp(Color(0xFFC2C6D1), smoothSeed, 0.16f)
 
             val scheme = darkColorScheme(
                 primary = pastelPrimary,
-                onPrimary = lerp(Color.Black, accentColor, 0.15f),
+                onPrimary = lerp(Color.Black, smoothSeed, 0.15f),
                 primaryContainer = tonalPrimaryCont,
                 onPrimaryContainer = tonalOnPrimaryCont,
-                secondary = lerp(accentColor, Color(0xFFBDC7DC), 0.45f),
+                secondary = lerp(smoothSeed, Color(0xFFBDC7DC), 0.45f),
                 secondaryContainer = tonalIndicator,
                 onSecondaryContainer = tonalOnPrimaryCont,
                 background = tonalBg,
@@ -248,37 +258,60 @@ fun KhoaFyTheme(
             Triple(scheme, pastelPrimary, pal)
         }
         uiStyle == "liquid_glass" -> {
+            val glassBg = if (isCoverArtTheme) lerp(Color(0xFF070A0D), smoothSeed, 0.09f) else Color(0xFF070A0D)
+            val glassSurf = if (isCoverArtTheme) lerp(Color(0xFF11161D), smoothSeed, 0.13f) else Color(0xFF12161C)
+            val glassSurfLight = if (isCoverArtTheme) lerp(Color(0xFF1C232D), smoothSeed, 0.18f) else Color(0xFF1E242D)
+            val glassAccent = if (isCoverArtTheme) lerp(smoothSeed, Color.White, 0.18f) else smoothSeed
             val scheme = darkColorScheme(
-                primary = accentColor,
+                primary = glassAccent,
                 onPrimary = Color.Black,
-                background = Color(0xFF070A0D),
+                background = glassBg,
                 onBackground = Color.White,
-                surface = Color(0xFF12161C),
+                surface = glassSurf,
                 onSurface = Color.White,
-                surfaceVariant = Color(0xFF1E242D),
-                onSurfaceVariant = Color(0xFFB3B3B3)
+                surfaceVariant = glassSurfLight,
+                onSurfaceVariant = Color(0xFFB8BDC7)
             )
             val pal = KhoaFyPalette(
-                bg = Color(0xFF070A0D),
-                surface = Color(0xFF12161C),
-                surfaceLight = Color(0xFF1E242D),
-                navBarBg = Color(0xFF0A0E14),
-                indicatorBg = accentColor.copy(alpha = 0.22f)
+                bg = glassBg,
+                surface = glassSurf,
+                surfaceLight = glassSurfLight,
+                textPrimary = Color.White,
+                textSecondary = Color(0xFFB8BDC7),
+                navBarBg = lerp(Color(0xFF0A0E14), smoothSeed, if (isCoverArtTheme) 0.10f else 0.0f),
+                indicatorBg = glassAccent.copy(alpha = 0.22f),
+                primaryContainer = lerp(Color(0xFF141E26), smoothSeed, 0.32f),
+                onPrimaryContainer = lerp(smoothSeed, Color.White, 0.80f)
             )
-            Triple(scheme, accentColor, pal)
+            Triple(scheme, glassAccent, pal)
         }
         else -> {
+            val cBg = if (isCoverArtTheme) lerp(Color(0xFF101114), smoothSeed, 0.08f) else Color(0xFF121212)
+            val cSurf = if (isCoverArtTheme) lerp(Color(0xFF18191D), smoothSeed, 0.12f) else Color(0xFF181818)
+            val cSurfLight = if (isCoverArtTheme) lerp(Color(0xFF26282E), smoothSeed, 0.16f) else Color(0xFF282828)
+            val cAccent = if (isCoverArtTheme) lerp(smoothSeed, Color.White, 0.16f) else smoothSeed
             val scheme = darkColorScheme(
-                primary = accentColor,
+                primary = cAccent,
                 onPrimary = Color.Black,
-                background = Color(0xFF121212),
+                background = cBg,
                 onBackground = Color.White,
-                surface = Color(0xFF181818),
+                surface = cSurf,
                 onSurface = Color.White,
-                surfaceVariant = Color(0xFF282828),
-                onSurfaceVariant = Color(0xFFB3B3B3)
+                surfaceVariant = cSurfLight,
+                onSurfaceVariant = Color(0xFFB6BAC2)
             )
-            Triple(scheme, accentColor, KhoaFyPalette())
+            val pal = KhoaFyPalette(
+                bg = cBg,
+                surface = cSurf,
+                surfaceLight = cSurfLight,
+                textPrimary = Color.White,
+                textSecondary = Color(0xFFB6BAC2),
+                navBarBg = if (isCoverArtTheme) lerp(Color(0xFF0D0E11), smoothSeed, 0.09f) else Color(0xFF0E0E0E),
+                indicatorBg = cSurfLight,
+                primaryContainer = lerp(Color(0xFF1B2420), smoothSeed, 0.34f),
+                onPrimaryContainer = lerp(smoothSeed, Color.White, 0.82f)
+            )
+            Triple(scheme, cAccent, pal)
         }
     }
 

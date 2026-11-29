@@ -1,8 +1,7 @@
-# KhoaFy v1.4.5 (Car Landscape Liquid Glass Mirror Overhaul + Shuffle/Repeat Active Dots)
+# KhoaFy v1.4.6 (Adaptive Soft Cover-Art Theme Across Entire App)
 
-## Nâng cấp trong v1.4.5
-- **Độ lại toàn bộ giao diện `Liquid Glass ✨` cho màn hình ngang trên xe (BYD M6)**:
-  - Đẩy thanh **MiniPlayer nổi xuyên sáng** lên phủ trực tiếp phía trên danh sách cuộn (giống hệt điện thoại) với độ trong suốt gương sắc nét để thấy ảnh bìa lướt mờ phía sau.
-  - Thay thanh điều hướng trái cứng bằng **Dock kính lỏng nổi dọc** đồng bộ viền sáng phản xạ 3D, viên thuốc chọn kính phát sáng và nút Cài đặt tròn kính mờ.
-  - Tăng cường hiệu ứng bóng gương phản xạ ánh sáng đỉnh/chéo trong `liquidGlassSurface()` và phủ kính lỏng luôn cho hàng thẻ nhanh (*Bài hát đã thích*, *Nhạc Hoa*).
-- **Chấm sáng nhận diện cho nút Shuffle & Repeat**: Hiển thị dấu chấm tròn nhỏ phát sáng theo màu chủ đạo ngay dưới biểu tượng Trộn bài và Lặp lại khi đang bật, đồng thời hạ nhẹ độ sáng khi tắt để nhìn liếc qua là biết ngay lúc đang lái xe.
+## Nâng cấp trong v1.4.6
+- **Tự đổi màu toàn app theo Ảnh bìa bài hát (`Tự đổi màu theo Ảnh bìa bài hát ✨`)**:
+  - Tự động trích xuất màu nền chủ đạo từ ảnh bìa bài đang phát (`Palette.dominantSwatch` với dự phòng thông minh cho ảnh trắng/đen) và cân chỉnh độ bão hòa + độ sáng HSL dịu mắt (`S: 28–56%`, `L: 56–70%`) để tuyệt đối không gây chói.
+  - Chuyển màu toàn bộ nền, thẻ bề mặt, thanh điều hướng, sóng âm và nút bấm mượt mà trong `750ms` (`animateColorAsState`) mỗi khi chuyển bài.
+  - Hoạt động đồng bộ trên cả 3 phong cách (**Material You**, **Liquid Glass**, **Cổ điển**) và trên mọi thiết bị (Xiaomi lẫn màn hình xe BYD M6) mà không bị phụ thuộc vào bảng màu hệ thống.

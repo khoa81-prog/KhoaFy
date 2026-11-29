@@ -69,6 +69,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
 import androidx.mediarouter.app.MediaRouteButton
+import android.graphics.Bitmap
+import androidx.core.graphics.ColorUtils
 import androidx.palette.graphics.Palette
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
@@ -1406,6 +1408,58 @@ fun SettingsScreen(
                         }
                     }
 
+                    run {
+                        val isCoverArt = state.settings.themeId == "cover_art"
+                        Spacer(Modifier.height(6.dp))
+                        val coverCardMod = when {
+                            glassMode -> Modifier
+                                .fillMaxWidth()
+                                .liquidGlassSurface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    tintColor = if (isCoverArt) Color(0xFF10201C) else Color(0xFF14181F),
+                                    tintWeight = if (isCoverArt) 0.34f else 0.06f,
+                                    accentGlow = SpotifyGreen,
+                                    baseAlpha = if (isCoverArt) 0.80f else 0.54f,
+                                    borderWidth = if (isCoverArt) 1.3.dp else 0.85.dp
+                                )
+                            else -> Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (isCoverArt) paletteNow.primaryContainer else SpotifySurfaceLight)
+                                .border(
+                                    width = if (isCoverArt) 1.2.dp else 0.8.dp,
+                                    color = if (isCoverArt) SpotifyGreen else paletteNow.outline.copy(alpha = 0.45f),
+                                    shape = RoundedCornerShape(14.dp)
+                                )
+                        }
+                        Row(
+                            modifier = coverCardMod
+                                .clickable {
+                                    player.updateSettings(state.settings.copy(themeId = if (isCoverArt) "green" else "cover_art"))
+                                }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    if (isEnLang) "Auto Color from Cover Art ✨" else "Tự đổi màu theo Ảnh bìa bài hát ✨",
+                                    color = if (isCoverArt && !glassMode) paletteNow.onPrimaryContainer else if (isCoverArt) SpotifyGreen else SpotifyTextPrimary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp
+                                )
+                                Text(
+                                    if (isEnLang) "Soft, eye-friendly theme adapting smoothly to every track" else "Lấy tông nền ảnh bìa dịu mắt, đổi màu mượt theo từng bài hát",
+                                    color = SpotifyTextSecondary,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            if (isCoverArt) {
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    }
+
                     if (state.settings.uiStyle == "material_you" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         val isDyn = state.settings.themeId == "dynamic"
                         Spacer(Modifier.height(4.dp))
@@ -1501,9 +1555,14 @@ fun SettingsScreen(
                     Spacer(Modifier.height(6.dp))
                     val activeTheme = AppThemeColor.fromId(state.settings.themeId)
                     Text(
-                        if (state.settings.themeId == "dynamic" && state.settings.uiStyle == "material_you") {
-                            if (isEnLang) "Wallpaper Dynamic" else "Màu theo hình nền (Dynamic)"
-                        } else if (isEnLang) activeTheme.nameEn else activeTheme.nameVi,
+                        when {
+                            state.settings.themeId == "cover_art" ->
+                                if (isEnLang) "Auto from Cover Art (Soft)" else "Tự động theo Ảnh bìa bài hát (Dịu mắt)"
+                            state.settings.themeId == "dynamic" && state.settings.uiStyle == "material_you" ->
+                                if (isEnLang) "Wallpaper Dynamic" else "Màu theo hình nền (Dynamic)"
+                            isEnLang -> activeTheme.nameEn
+                            else -> activeTheme.nameVi
+                        },
                         color = SpotifyTextPrimary,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp
@@ -2007,7 +2066,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.4.5", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.4.6", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -2301,8 +2360,22 @@ fun KhoaFyApp(
         onKeepScreenOnChanged(playbackState.settings.keepScreenOn)
     }
 
+    var coverDynamicColor by remember { mutableStateOf(DefaultAccentGreen) }
+    LaunchedEffect(playbackState.currentBitmap, playbackState.settings.themeId) {
+        val bmp = playbackState.currentBitmap
+        if (playbackState.settings.themeId == "cover_art" && bmp != null) {
+            coverDynamicColor = withContext(Dispatchers.Default) {
+                extractGentleCoverColor(bmp)
+            }
+        }
+    }
+
     val strings = if (playbackState.settings.language == "en") EnglishStrings else VietnameseStrings
-    val activeAccent = AppThemeColor.fromId(playbackState.settings.themeId).color
+    val activeAccent = if (playbackState.settings.themeId == "cover_art") {
+        coverDynamicColor
+    } else {
+        AppThemeColor.fromId(playbackState.settings.themeId).color
+    }
     KhoaFyTheme(accentColor = activeAccent, themeId = playbackState.settings.themeId, uiStyle = playbackState.settings.uiStyle) {
     CompositionLocalProvider(LocalStrings provides strings) {
         if (config == null) {
@@ -6882,6 +6955,41 @@ private fun SeekAndControls(
             }
         }
     }
+}
+
+/**
+ * Extracts the dominant background tone from album artwork and softens it in HSL
+ * so the entire app theme stays calm, harmonious, and easy on the eyes.
+ */
+private fun extractGentleCoverColor(bmp: Bitmap): Color {
+    return runCatching {
+        val palette = Palette.from(bmp).maximumColorCount(16).generate()
+        val hsl = FloatArray(3)
+        fun swatchSat(sw: Palette.Swatch?): Float {
+            if (sw == null) return 0f
+            ColorUtils.colorToHSL(sw.rgb, hsl)
+            return hsl[1]
+        }
+        // Prefer the cover's dominant background swatch if it carries real color;
+        // otherwise fall back to muted / vibrant swatches so white/black sleeves still have hue.
+        val chosen = listOf(
+            palette.dominantSwatch?.takeIf { swatchSat(it) >= 0.14f },
+            palette.mutedSwatch,
+            palette.darkMutedSwatch,
+            palette.vibrantSwatch,
+            palette.darkVibrantSwatch,
+            palette.lightMutedSwatch,
+            palette.dominantSwatch
+        ).firstOrNull { it != null }
+
+        if (chosen == null) return@runCatching DefaultAccentGreen
+
+        ColorUtils.colorToHSL(chosen.rgb, hsl)
+        // Soften saturation & balance lightness for gentle, non-glaring dark UI readability
+        hsl[1] = hsl[1].coerceIn(0.28f, 0.56f)
+        hsl[2] = hsl[2].coerceIn(0.56f, 0.70f)
+        Color(ColorUtils.HSLToColor(hsl))
+    }.getOrDefault(DefaultAccentGreen)
 }
 
 private fun formatTime(ms: Long): String {
