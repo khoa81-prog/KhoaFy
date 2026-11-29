@@ -2,6 +2,11 @@
 
 package com.khoa.khoafy.ui
 
+import android.app.Activity
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -1669,7 +1674,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.3.6", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.3.7", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -2512,6 +2517,8 @@ private fun MainShell(
                             client = client,
                             prefs = prefs,
                             currentSongId = playbackState.currentSong?.id,
+                            language = playbackState.settings.language,
+                            onShowToast = { msg, ok -> showToast(msg, ok) },
                             onPlaySong = { list, idx ->
                                 val picked = list.getOrNull(idx)
                                 if (picked != null) {
@@ -3699,41 +3706,140 @@ private fun SearchTab(
     client: SubsonicClient,
     prefs: PrefsStore,
     currentSongId: String?,
+    language: String,
+    onShowToast: (String, Boolean) -> Unit,
     onPlaySong: (List<Song>, Int) -> Unit,
     onPlayNext: (Song) -> Unit
 ) {
     val str = LocalStrings.current
     var query by remember { mutableStateOf("") }
+    var searchByLyrics by remember { mutableStateOf(false) }
+    var hasSearched by remember { mutableStateOf(false) }
     var results by remember { mutableStateOf<List<Song>>(emptyList()) }
     var history by remember(client.config.username) { mutableStateOf(prefs.loadSearchHistory()) }
     var searching by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    fun doSearch(term: String = query) {
+    fun doSearch(term: String = query, lyricsMode: Boolean = searchByLyrics) {
         val q = term.trim()
         if (q.isEmpty()) return
         query = q
+        hasSearched = true
         prefs.addSearchHistory(q)
         history = prefs.loadSearchHistory()
         scope.launch {
             searching = true
-            results = client.searchOnline(q)
+            results = if (lyricsMode) {
+                client.searchByLyrics(q)
+            } else {
+                client.searchOnline(q)
+            }
             searching = false
+        }
+    }
+
+    val voiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        if (res.resultCode == Activity.RESULT_OK) {
+            val spoken = res.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+            if (!spoken.isNullOrEmpty()) {
+                doSearch(spoken, searchByLyrics)
+            }
+        }
+    }
+
+    fun launchVoiceSearch() {
+        val localeTag = if (language == "en") "en-US" else "vi-VN"
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, localeTag)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, localeTag)
+            putExtra(
+                RecognizerIntent.EXTRA_PROMPT,
+                if (searchByLyrics) str.voiceSearchPromptLyrics else str.voiceSearchPromptSong
+            )
+        }
+        val launched = runCatching { voiceLauncher.launch(intent) }
+        if (launched.isFailure) {
+            onShowToast(str.voiceNotSupported, false)
         }
     }
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
         Text(str.searchTitle, style = MaterialTheme.typography.headlineMedium, color = SpotifyTextPrimary)
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
+
+        // Search Mode Switcher: Songs & Artists vs By Lyrics
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val modes = listOf(
+                false to (Icons.Rounded.MusicNote to str.searchModeSong),
+                true to (Icons.Rounded.Lyrics to str.searchModeLyrics)
+            )
+            modes.forEach { (isLyricsMode, pair) ->
+                val (icon, label) = pair
+                val selected = searchByLyrics == isLyricsMode
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(if (selected) SpotifyGreen else SpotifySurfaceLight)
+                        .clickable {
+                            if (searchByLyrics != isLyricsMode) {
+                                searchByLyrics = isLyricsMode
+                                if (query.isNotBlank()) {
+                                    doSearch(query, isLyricsMode)
+                                }
+                            }
+                        }
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        icon,
+                        contentDescription = null,
+                        tint = if (selected) Color.Black else SpotifyTextPrimary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        label,
+                        color = if (selected) Color.Black else SpotifyTextPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            placeholder = { Text(str.searchPlaceholder) },
-            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+            placeholder = {
+                Text(if (searchByLyrics) str.searchLyricsPlaceholder else str.searchPlaceholder)
+            },
+            leadingIcon = {
+                Icon(
+                    if (searchByLyrics) Icons.Rounded.Lyrics else Icons.Rounded.Search,
+                    contentDescription = null
+                )
+            },
             trailingIcon = {
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { query = "" }) {
-                        Icon(Icons.Rounded.Clear, contentDescription = "Xóa")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { query = "" }) {
+                            Icon(Icons.Rounded.Clear, contentDescription = "Xóa")
+                        }
+                    }
+                    IconButton(onClick = { launchVoiceSearch() }) {
+                        Icon(
+                            Icons.Rounded.Mic,
+                            contentDescription = "Voice Search",
+                            tint = SpotifyGreen
+                        )
                     }
                 }
             },
@@ -3789,6 +3895,10 @@ private fun SearchTab(
         if (searching) {
             Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = SpotifyGreen)
+            }
+        } else if (hasSearched && results.isEmpty()) {
+            Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                Text(str.noSearchResults, color = SpotifyTextSecondary, fontSize = 13.sp)
             }
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {

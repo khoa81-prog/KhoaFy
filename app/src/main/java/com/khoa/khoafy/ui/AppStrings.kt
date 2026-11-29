@@ -150,7 +150,14 @@ data class AppStrings(
     val eqEnableSwitch: String,
     val eqResetFlat: String,
     val restoreHiddenPlaylistsBtn: (Int) -> String,
-    val hiddenPlaylistsRestoredMsg: String
+    val hiddenPlaylistsRestoredMsg: String,
+    val searchModeSong: String,
+    val searchModeLyrics: String,
+    val searchLyricsPlaceholder: String,
+    val voiceSearchPromptSong: String,
+    val voiceSearchPromptLyrics: String,
+    val voiceNotSupported: String,
+    val noSearchResults: String
 )
 
 val VietnameseStrings = AppStrings(
@@ -301,7 +308,14 @@ val VietnameseStrings = AppStrings(
     eqEnableSwitch = "Bật Equalizer",
     eqResetFlat = "Đặt phẳng",
     restoreHiddenPlaylistsBtn = { n -> "Hiện lại $n playlist đã ẩn" },
-    hiddenPlaylistsRestoredMsg = "Đã khôi phục các playlist đã ẩn."
+    hiddenPlaylistsRestoredMsg = "Đã khôi phục các playlist đã ẩn.",
+    searchModeSong = "Bài hát / Ca sĩ",
+    searchModeLyrics = "Lời bài hát",
+    searchLyricsPlaceholder = "Nhập hoặc đọc một đoạn lời bài hát...",
+    voiceSearchPromptSong = "Nói tên bài hát hoặc ca sĩ...",
+    voiceSearchPromptLyrics = "Đọc một đoạn lời bài hát cần tìm...",
+    voiceNotSupported = "Thiết bị chưa cài đặt nhận diện giọng nói (Google Voice).",
+    noSearchResults = "Không tìm thấy bài hát phù hợp. Hãy thử đoạn lời ngắn gọn hơn."
 )
 
 val EnglishStrings = AppStrings(
@@ -452,7 +466,14 @@ val EnglishStrings = AppStrings(
     eqEnableSwitch = "Enable Equalizer",
     eqResetFlat = "Reset Flat",
     restoreHiddenPlaylistsBtn = { n -> "Restore $n hidden playlists" },
-    hiddenPlaylistsRestoredMsg = "Restored hidden playlists."
+    hiddenPlaylistsRestoredMsg = "Restored hidden playlists.",
+    searchModeSong = "Songs & Artists",
+    searchModeLyrics = "By Lyrics",
+    searchLyricsPlaceholder = "Type or speak a line from the lyrics...",
+    voiceSearchPromptSong = "Say a song title or artist...",
+    voiceSearchPromptLyrics = "Speak a line from the lyrics...",
+    voiceNotSupported = "Voice recognition is not available on this device.",
+    noSearchResults = "No matching tracks found. Try a shorter lyric phrase."
 )
 
 val LocalStrings = staticCompositionLocalOf { VietnameseStrings }

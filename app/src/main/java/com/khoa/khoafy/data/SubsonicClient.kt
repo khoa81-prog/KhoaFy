@@ -12,6 +12,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URLEncoder
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -443,6 +444,62 @@ class SubsonicClient(val config: ServerConfig) {
         )
         val arr = sub.optJSONObject("searchResult3")?.optJSONArray("song")
         parseSongs(arr)
+    }.getOrDefault(emptyList())
+
+    private suspend fun lookupLrcLibCandidates(lyricQuery: String): List<Pair<String, String>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val encoded = URLEncoder.encode(lyricQuery, "UTF-8")
+            val req = Request.Builder()
+                .url("https://lrclib.net/api/search?q=$encoded")
+                .header("User-Agent", "KhoaFy/1.3.7 (Android)")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching emptyList()
+                val raw = resp.body?.string().orEmpty()
+                if (raw.isBlank()) return@runCatching emptyList()
+                val arr = JSONArray(raw)
+                val pairs = LinkedHashSet<Pair<String, String>>()
+                for (i in 0 until minOf(arr.length(), 10)) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val track = o.optString("trackName", "").trim()
+                    val artist = o.optString("artistName", "").trim()
+                    if (track.isNotBlank()) {
+                        pairs.add(track to artist)
+                    }
+                    if (pairs.size >= 4) break
+                }
+                pairs.toList()
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun searchByLyrics(lyricSnippet: String, songCount: Int = 35): List<Song> = runCatching {
+        val clean = lyricSnippet.trim()
+        if (clean.isEmpty()) return@runCatching emptyList()
+
+        coroutineScope {
+            val dWithLyricsTag = async { searchOnline("$clean lyrics", songCount = 20) }
+            val dDirect = async { searchOnline(clean, songCount = 15) }
+            val dLrcMatches = async {
+                val candidates = lookupLrcLibCandidates(clean)
+                candidates.map { (track, artist) ->
+                    async {
+                        val q = if (artist.isNotBlank()) "$track $artist" else track
+                        searchOnline(q, songCount = 3)
+                    }
+                }.awaitAll().flatten()
+            }
+
+            val lrcResolved = dLrcMatches.await()
+            val ytmLyrics = dWithLyricsTag.await()
+            val direct = dDirect.await()
+
+            val merged = LinkedHashMap<String, Song>()
+            lrcResolved.forEach { merged[it.id] = it }
+            ytmLyrics.forEach { merged[it.id] = it }
+            direct.forEach { merged[it.id] = it }
+            merged.values.take(songCount)
+        }
     }.getOrDefault(emptyList())
 
     suspend fun createPlaylistWithSongs(name: String, songIds: List<String>): Result<String> = runCatching {
