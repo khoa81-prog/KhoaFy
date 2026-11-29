@@ -15,6 +15,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -30,12 +31,32 @@ object AudioCacheManager {
     @Volatile
     private var activeWriter: CacheWriter? = null
 
-    // Shared HTTP/2 connection pool between API calls & ExoPlayer audio streams
-    // Eliminates cold TCP+TLS handshake delay on uncached first-track playback
+    // High-concurrency HTTP/2 pool for API calls & cover art (16 parallel requests per host)
     val sharedOkHttpClient: OkHttpClient by lazy {
+        val apiDispatcher = Dispatcher().apply {
+            maxRequests = 64
+            maxRequestsPerHost = 16
+        }
         OkHttpClient.Builder()
-            .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
+            .dispatcher(apiDispatcher)
+            .connectionPool(ConnectionPool(12, 5, TimeUnit.MINUTES))
             .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
+
+    // Dedicated high-priority HTTP/2 pool exclusively for ExoPlayer audio streams & preloading
+    // Prevents cover-art / search bursts from ever queueing or delaying audio playback startup
+    val audioStreamOkHttpClient: OkHttpClient by lazy {
+        val streamDispatcher = Dispatcher().apply {
+            maxRequests = 16
+            maxRequestsPerHost = 8
+        }
+        OkHttpClient.Builder()
+            .dispatcher(streamDispatcher)
+            .connectionPool(ConnectionPool(6, 5, TimeUnit.MINUTES))
+            .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .build()
@@ -53,8 +74,8 @@ object AudioCacheManager {
     }
 
     fun buildCacheDataSourceFactory(context: Context): CacheDataSource.Factory {
-        val upstreamFactory = OkHttpDataSource.Factory(sharedOkHttpClient)
-            .setUserAgent("KhoaFy/1.3.8 (Android)")
+        val upstreamFactory = OkHttpDataSource.Factory(audioStreamOkHttpClient)
+            .setUserAgent("KhoaFy/1.3.9 (Android)")
         return CacheDataSource.Factory()
             .setCache(getCache(context))
             .setUpstreamDataSourceFactory(upstreamFactory)
@@ -93,11 +114,18 @@ object AudioCacheManager {
         context: Context,
         streamUrl: String,
         key: String,
-        isLossless: Boolean = false
+        isLossless: Boolean = false,
+        fastHeadOnly: Boolean = false
     ) = withContext(Dispatchers.IO) {
         runCatching {
-            val targetBytes = if (isLossless) 6L * 1024L * 1024L else 2L * 1024L * 1024L
-            val readyThreshold = if (isLossless) 3L * 1024L * 1024L else 1L * 1024L * 1024L
+            // Fast-head sizing caches ~25-45s of audio (~1.2MB M4A / ~3MB FLAC) for instant 0ms track start
+            val targetBytes = when {
+                fastHeadOnly && isLossless -> 2L * 1024L * 1024L
+                fastHeadOnly -> 900L * 1024L
+                isLossless -> 3L * 1024L * 1024L
+                else -> 1200L * 1024L
+            }
+            val readyThreshold = targetBytes / 2L
             val cache = getCache(context)
             val alreadyCached = cache.getCachedBytes(key, 0L, targetBytes)
             if (alreadyCached >= readyThreshold) {

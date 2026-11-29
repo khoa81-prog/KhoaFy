@@ -452,8 +452,9 @@ class PlayerStateHolder(
             val c = controller
             if (c != null && index < c.mediaItemCount) {
                 if (isPlayingRemoved && queueSongs.isNotEmpty()) {
-                    val nextMediaItems = queueSongs.map { s ->
-                        buildMediaItem(client!!, s, client.getCachedCoverArtBytes(s.coverArtId))
+                    val nextMediaItems = queueSongs.mapIndexed { i, s ->
+                        val bytes = if (i == updatedCurIdx) client!!.getCachedCoverArtBytes(s.coverArtId) else null
+                        buildMediaItem(client!!, s, bytes)
                     }
                     c.setMediaItems(nextMediaItems, updatedCurIdx, 0L)
                     c.prepare()
@@ -775,7 +776,7 @@ class PlayerStateHolder(
 
             if (_state.value.activeDlnaDevice == null && castSession == null) {
                 val mediaItems = toAdd.map { s ->
-                    buildMediaItem(client, s, client.getCachedCoverArtBytes(s.coverArtId))
+                    buildMediaItem(client, s, null)
                 }
                 controller?.addMediaItems(mediaItems)
             }
@@ -856,7 +857,8 @@ class PlayerStateHolder(
             }
 
             val mediaItems = songs.mapIndexed { idx, song ->
-                val bytesForThis = if (idx == startIndex) cachedBytes else client.getCachedCoverArtBytes(song.coverArtId)
+                // Only embed raw artworkData bytes for the active track to keep Binder IPC instant
+                val bytesForThis = if (idx == startIndex) cachedBytes else null
                 buildMediaItem(client, song, bytesForThis)
             }
 
@@ -894,33 +896,60 @@ class PlayerStateHolder(
         preloadJob?.cancel()
         AudioCacheManager.cancelActivePreload()
         val client = activeClient ?: return
-        val nextIndex = when {
-            currentIndex + 1 in queueSongs.indices -> currentIndex + 1
-            _state.value.repeatMode == Player.REPEAT_MODE_ALL && queueSongs.isNotEmpty() -> 0
-            else -> return
+        val total = queueSongs.size
+        if (total <= 1) return
+
+        // Build rolling list of up to 2 upcoming tracks so consecutive Next taps start in 0ms
+        val upcomingIndices = mutableListOf<Int>()
+        for (offset in 1..2) {
+            val cand = currentIndex + offset
+            when {
+                cand in queueSongs.indices -> upcomingIndices.add(cand)
+                _state.value.repeatMode == Player.REPEAT_MODE_ALL -> {
+                    val wrapped = cand % total
+                    if (wrapped != currentIndex && wrapped !in upcomingIndices) {
+                        upcomingIndices.add(wrapped)
+                    }
+                }
+            }
         }
-        val nextSong = queueSongs.getOrNull(nextIndex) ?: return
+        if (upcomingIndices.isEmpty()) return
+
         val bitrate = _state.value.settings.maxBitRateKbps
-        val url = client.getStreamUrl(nextSong.id, bitrate)
-        val key = AudioCacheManager.cacheKey(nextSong.id, bitrate)
-        val isLosslessNext = nextSong.isLossless && bitrate == 0
+        val targets = upcomingIndices.mapNotNull { idx ->
+            val song = queueSongs.getOrNull(idx) ?: return@mapNotNull null
+            Triple(
+                client.getStreamUrl(song.id, bitrate),
+                AudioCacheManager.cacheKey(song.id, bitrate),
+                song.isLossless && bitrate == 0
+            )
+        }
 
         preloadJob = scope.launch {
-            // NEVER steal bandwidth from the current track while it is still starting up!
-            // Wait until the current track is actively playing AND has >= 15s buffered ahead
+            // Wait until current track is playing with >= 8s buffered ahead (or 2s played)
             val start = System.currentTimeMillis()
-            while (System.currentTimeMillis() - start < 20_000L) {
+            while (System.currentTimeMillis() - start < 15_000L) {
                 val c = controller
                 if (c != null && c.isPlaying) {
                     val aheadMs = c.bufferedPosition - c.currentPosition
-                    if (aheadMs >= 15_000L || c.currentPosition >= 4_000L) {
+                    if (aheadMs >= 8_000L || c.currentPosition >= 2_000L) {
                         break
                     }
                 }
-                delay(500)
+                delay(300)
             }
             if (_state.value.currentIndex != currentIndex) return@launch
-            AudioCacheManager.preloadTrack(context, url, key, isLossless = isLosslessNext)
+
+            targets.forEachIndexed { pos, (url, key, isLossless) ->
+                if (_state.value.currentIndex != currentIndex) return@launch
+                AudioCacheManager.preloadTrack(
+                    context = context,
+                    streamUrl = url,
+                    key = key,
+                    isLossless = isLossless,
+                    fastHeadOnly = (pos > 0)
+                )
+            }
         }
     }
 
