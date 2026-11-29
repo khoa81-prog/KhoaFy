@@ -2007,7 +2007,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.4.4", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.4.5", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -2949,7 +2949,7 @@ private fun MainShell(
                 }
             }
 
-            if (playbackState.currentSong != null && !(isLiquidGlass && !isLandscape)) {
+            if (playbackState.currentSong != null && !isLiquidGlass) {
                 MiniPlayerBar(
                     client = client,
                     state = playbackState,
@@ -2964,22 +2964,168 @@ private fun MainShell(
 
     val shellBg = if (isLiquidGlass) Color(0xFF070A0D) else SpotifyBg
 
-    if (isLandscape) {
-        Row(modifier = Modifier.fillMaxSize().background(shellBg)) {
-            val railMod = if (isLiquidGlass) {
-                Modifier
-                    .padding(start = 10.dp, top = 10.dp, bottom = 10.dp, end = 4.dp)
-                    .liquidGlassSurface(shape = RoundedCornerShape(26.dp), baseAlpha = 0.74f)
-            } else {
-                Modifier
+    if (isLandscape && isLiquidGlass) {
+        // True Liquid Glass Car / Landscape Shell: ambient glow + floating left glass capsule dock + floating MiniPlayer over scrolling covers!
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.0f to lerp(Color(0xFF070A0D), SpotifyGreen, 0.26f),
+                            0.32f to Color(0xFF080B0F),
+                            1.0f to Color(0xFF05070A)
+                        )
+                    )
+                )
+        ) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                // Floating Vertical Liquid Glass Capsule Dock (matches mobile glass dock)
+                Column(
+                    modifier = Modifier
+                        .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)
+                        .width(86.dp)
+                        .fillMaxHeight()
+                        .liquidGlassSurface(
+                            shape = RoundedCornerShape(30.dp),
+                            tintColor = Color(0xFF101620),
+                            tintWeight = 0.10f,
+                            accentGlow = SpotifyGreen,
+                            baseAlpha = 0.62f,
+                            borderWidth = 1.2.dp
+                        )
+                        .padding(vertical = 14.dp, horizontal = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .liquidGlassSurface(
+                                shape = CircleShape,
+                                tintColor = Color(0xFF101A22),
+                                tintWeight = 0.22f,
+                                accentGlow = SpotifyGreen,
+                                baseAlpha = 0.60f,
+                                borderWidth = 1.dp
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Rounded.MusicNote,
+                            contentDescription = "KhoaFy",
+                            tint = SpotifyGreen,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(18.dp))
+                    NavTab.entries.forEach { tab ->
+                        val selected = currentTab == tab && detailTitle == null
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .then(
+                                    if (selected) {
+                                        Modifier
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    listOf(
+                                                        SpotifyGreen.copy(alpha = 0.34f),
+                                                        SpotifyGreen.copy(alpha = 0.14f)
+                                                    )
+                                                )
+                                            )
+                                            .border(
+                                                1.dp,
+                                                Color.White.copy(alpha = 0.36f),
+                                                RoundedCornerShape(20.dp)
+                                            )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .clickable {
+                                    detailTitle = null
+                                    currentTab = tab
+                                }
+                                .padding(vertical = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                when (tab) {
+                                    NavTab.HOME -> Icons.Rounded.Home
+                                    NavTab.SEARCH -> Icons.Rounded.Search
+                                    NavTab.LIBRARY -> Icons.Rounded.LibraryMusic
+                                },
+                                contentDescription = tab.label,
+                                tint = if (selected) SpotifyGreen else Color.White.copy(alpha = 0.78f),
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                navTabLabel(tab),
+                                color = if (selected) SpotifyGreen else Color.White.copy(alpha = 0.72f),
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    IconButton(
+                        onClick = { showSettings = true },
+                        modifier = Modifier
+                            .size(44.dp)
+                            .liquidGlassSurface(shape = CircleShape, tintColor = Color(0xFF101620), baseAlpha = 0.54f, borderWidth = 0.9.dp)
+                    ) {
+                        Icon(Icons.Rounded.Settings, contentDescription = "Cài đặt", tint = SpotifyTextPrimary, modifier = Modifier.size(22.dp))
+                    }
+                }
+
+                // Right Content Area with Floating Glass MiniPlayer overlaying scrolling covers
+                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    contentBlock(Modifier.fillMaxSize())
+
+                    if (playbackState.currentSong != null) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(104.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color.Transparent,
+                                            Color(0x9906090D),
+                                            Color(0xDD05070A)
+                                        )
+                                    )
+                                )
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                        ) {
+                            MiniPlayerBar(
+                                client = client,
+                                state = playbackState,
+                                onClick = { showNowPlaying = true },
+                                onPrevious = { player.previous() },
+                                onPlayPause = { player.togglePlayPause() },
+                                onNext = { player.next() }
+                            )
+                        }
+                    }
+                }
             }
+        }
+    } else if (isLandscape) {
+        Row(modifier = Modifier.fillMaxSize().background(shellBg)) {
             NavigationRail(
-                modifier = railMod,
-                containerColor = when {
-                    isLiquidGlass -> Color.Transparent
-                    isMaterialYou -> LocalKhoaFyPalette.current.navBarBg
-                    else -> Color(0xFF0A0A0A)
-                },
+                containerColor = if (isMaterialYou) LocalKhoaFyPalette.current.navBarBg else Color(0xFF0A0A0A),
                 contentColor = SpotifyTextPrimary
             ) {
                 Spacer(Modifier.height(12.dp))
@@ -3011,11 +3157,7 @@ private fun MainShell(
                         colors = NavigationRailItemDefaults.colors(
                             selectedIconColor = SpotifyGreen,
                             selectedTextColor = SpotifyGreen,
-                            indicatorColor = when {
-                                isLiquidGlass -> SpotifyGreen.copy(alpha = 0.22f)
-                                isMaterialYou -> LocalKhoaFyPalette.current.indicatorBg
-                                else -> SpotifySurfaceLight
-                            }
+                            indicatorColor = if (isMaterialYou) LocalKhoaFyPalette.current.indicatorBg else SpotifySurfaceLight
                         )
                     )
                 }
@@ -3443,7 +3585,7 @@ private fun HomeTab(
             start = 16.dp,
             end = 16.dp,
             top = 18.dp,
-            bottom = if (glassMode && !isWideHome) 176.dp else 24.dp
+            bottom = when { glassMode && !isWideHome -> 176.dp; glassMode && isWideHome -> 104.dp; else -> 24.dp }
         ),
         verticalArrangement = Arrangement.spacedBy(if (isWideHome) 32.dp else 28.dp)
     ) {
@@ -3570,13 +3712,27 @@ private fun HomeTab(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         rowItems.forEach { (title, url, action) ->
-                                            Row(
-                                                modifier = Modifier
+                                            val qgMod = if (glassMode) {
+                                                Modifier
+                                                    .weight(1f)
+                                                    .height(58.dp)
+                                                    .liquidGlassSurface(
+                                                        shape = RoundedCornerShape(14.dp),
+                                                        tintColor = Color(0xFF121822),
+                                                        tintWeight = 0.08f,
+                                                        accentGlow = SpotifyGreen,
+                                                        baseAlpha = 0.60f,
+                                                        borderWidth = 0.9.dp
+                                                    )
+                                            } else {
+                                                Modifier
                                                     .weight(1f)
                                                     .height(56.dp)
                                                     .clip(RoundedCornerShape(6.dp))
                                                     .background(SpotifySurfaceLight)
-                                                    .clickable(onClick = action),
+                                            }
+                                            Row(
+                                                modifier = qgMod.clickable(onClick = action),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 if (title == str.likedSongs && url == null) {
@@ -4575,7 +4731,7 @@ private fun SearchTab(
         } else {
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(if (glassMode) 8.dp else 6.dp),
-                contentPadding = PaddingValues(bottom = if (glassMode && !isWideSearch) 176.dp else 16.dp)
+                contentPadding = PaddingValues(bottom = when { glassMode && !isWideSearch -> 176.dp; glassMode && isWideSearch -> 104.dp; else -> 16.dp })
             ) {
                 itemsIndexed(results) { idx, song ->
                     SongRowItem(
@@ -4676,7 +4832,7 @@ private fun LibraryTab(
             start = 16.dp,
             end = 16.dp,
             top = 16.dp,
-            bottom = if (glassMode && !isWideLib) 176.dp else 20.dp
+            bottom = when { glassMode && !isWideLib -> 176.dp; glassMode && isWideLib -> 104.dp; else -> 20.dp }
         ),
         verticalArrangement = Arrangement.spacedBy(if (glassMode) 10.dp else 12.dp)
     ) {
@@ -5057,7 +5213,7 @@ private fun SongListDetailScreen(
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = if (glassMode && !isWideDet) 176.dp else 18.dp),
+                contentPadding = PaddingValues(bottom = when { glassMode && !isWideDet -> 176.dp; glassMode && isWideDet -> 104.dp; else -> 18.dp }),
                 verticalArrangement = Arrangement.spacedBy(if (glassMode) 8.dp else 6.dp)
             ) {
                 if (isArtist) {
@@ -5299,11 +5455,11 @@ private fun MiniPlayerBar(
         glassMode -> Modifier
             .fillMaxWidth()
             .liquidGlassSurface(
-                shape = RoundedCornerShape(26.dp),
-                tintColor = Color(0xFF111822),
-                tintWeight = 0.24f,
+                shape = RoundedCornerShape(28.dp),
+                tintColor = Color(0xFF101822),
+                tintWeight = 0.20f,
                 accentGlow = SpotifyGreen,
-                baseAlpha = 0.80f,
+                baseAlpha = 0.64f,
                 borderWidth = 1.2.dp
             )
             .clickable(onClick = onClick)
@@ -6612,12 +6768,21 @@ private fun SeekAndControls(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onToggleShuffle) {
-                Icon(
-                    Icons.Rounded.Shuffle,
-                    contentDescription = "Trộn bài",
-                    tint = if (shuffleEnabled) SpotifyGreen else SpotifyTextSecondary,
-                    modifier = Modifier.size(25.dp)
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        Icons.Rounded.Shuffle,
+                        contentDescription = "Trộn bài",
+                        tint = if (shuffleEnabled) SpotifyGreen else SpotifyTextSecondary.copy(alpha = 0.65f),
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(if (shuffleEnabled) SpotifyGreen else Color.Transparent)
+                    )
+                }
             }
             IconButton(
                 onClick = onPrevious,
@@ -6697,13 +6862,23 @@ private fun SeekAndControls(
                     modifier = Modifier.size(if (compact) 30.dp else 36.dp)
                 )
             }
+            val isRepeatOn = repeatMode != Player.REPEAT_MODE_OFF
             IconButton(onClick = onCycleRepeat) {
-                Icon(
-                    if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                    contentDescription = "Lặp lại",
-                    tint = if (repeatMode != Player.REPEAT_MODE_OFF) SpotifyGreen else SpotifyTextSecondary,
-                    modifier = Modifier.size(25.dp)
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                        contentDescription = "Lặp lại",
+                        tint = if (isRepeatOn) SpotifyGreen else SpotifyTextSecondary.copy(alpha = 0.65f),
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(if (isRepeatOn) SpotifyGreen else Color.Transparent)
+                    )
+                }
             }
         }
     }

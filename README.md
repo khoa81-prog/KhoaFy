@@ -1,7 +1,8 @@
-# KhoaFy v1.4.4 (3-Way UI Styles: Classic, Liquid Glass & Material You Dynamic Color)
+# KhoaFy v1.4.5 (Car Landscape Liquid Glass Mirror Overhaul + Shuffle/Repeat Active Dots)
 
-## Nâng cấp trong v1.4.4
-- **Bổ sung phong cách giao diện `Material You 🎨` (Material 3 Dynamic Color) cho toàn bộ ứng dụng**:
-  - Chuyển đổi tức thì 3 phong cách ngay trong *Cài đặt → Giao diện & Màu chủ đạo*: **Cổ điển** | **Liquid Glass ✨** | **Material You 🎨**.
-  - **Tự động lấy màu từ hình nền điện thoại (Android 12+)**: Bật tùy chọn *Tự động theo màu Hình nền (Dynamic)* để toàn bộ màu nền, thẻ bề mặt, thanh điều hướng và nút nhấn tự biến đổi hài hòa theo hình nền máy; đồng thời vẫn hỗ trợ hòa sắc Tonal Material 3 theo 7 màu chủ đạo (chạy đẹp trên cả màn hình xe BYD M6).
-  - **Thiết kế chuẩn Material You**: Thanh điều hướng dưới viền đầy với viên thuốc chọn (`secondaryContainer`), MiniPlayer phẳng đồng bộ với thanh tiến trình mảnh phía trên, thẻ lọc viền mảnh bo góc `10dp`, nút Play/Pause biến hình *Squircle* sống động ở màn Đang phát, và màn hình Mixes/Album có ảnh bìa lớn kèm nút phát tròn pastel nổi bật.
+## Nâng cấp trong v1.4.5
+- **Độ lại toàn bộ giao diện `Liquid Glass ✨` cho màn hình ngang trên xe (BYD M6)**:
+  - Đẩy thanh **MiniPlayer nổi xuyên sáng** lên phủ trực tiếp phía trên danh sách cuộn (giống hệt điện thoại) với độ trong suốt gương sắc nét để thấy ảnh bìa lướt mờ phía sau.
+  - Thay thanh điều hướng trái cứng bằng **Dock kính lỏng nổi dọc** đồng bộ viền sáng phản xạ 3D, viên thuốc chọn kính phát sáng và nút Cài đặt tròn kính mờ.
+  - Tăng cường hiệu ứng bóng gương phản xạ ánh sáng đỉnh/chéo trong `liquidGlassSurface()` và phủ kính lỏng luôn cho hàng thẻ nhanh (*Bài hát đã thích*, *Nhạc Hoa*).
+- **Chấm sáng nhận diện cho nút Shuffle & Repeat**: Hiển thị dấu chấm tròn nhỏ phát sáng theo màu chủ đạo ngay dưới biểu tượng Trộn bài và Lặp lại khi đang bật, đồng thời hạ nhẹ độ sáng khi tắt để nhìn liếc qua là biết ngay lúc đang lái xe.

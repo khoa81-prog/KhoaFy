@@ -124,20 +124,30 @@ fun Modifier.liquidGlassSurface(
         .background(blendedBase.copy(alpha = baseAlpha))
         .background(
             Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0.0f to Color.White.copy(alpha = 0.25f),
+                    0.38f to Color.White.copy(alpha = 0.06f),
+                    0.65f to Color.White.copy(alpha = 0.02f),
+                    1.0f to Color.White.copy(alpha = 0.11f)
+                )
+            )
+        )
+        .background(
+            Brush.linearGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.16f),
-                    Color.White.copy(alpha = 0.04f),
-                    Color.White.copy(alpha = 0.08f)
+                    Color.White.copy(alpha = 0.10f),
+                    Color.Transparent,
+                    Color.White.copy(alpha = 0.05f)
                 )
             )
         )
         .border(
             width = borderWidth,
             brush = Brush.verticalGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = 0.42f),
-                    Color.White.copy(alpha = 0.14f),
-                    Color.White.copy(alpha = 0.24f)
+                colorStops = arrayOf(
+                    0.0f to Color.White.copy(alpha = 0.56f),
+                    0.45f to Color.White.copy(alpha = 0.14f),
+                    1.0f to Color.White.copy(alpha = 0.30f)
                 )
             ),
             shape = shape
