@@ -51,6 +51,7 @@ data class AppSettings(
     val eqBandsDb: List<Int> = listOf(0, 0, 0, 0, 0),
     val themeId: String = "green",
     val liquidGlass: Boolean = false,
+    val uiStyle: String = if (liquidGlass) "liquid_glass" else "classic", // "classic", "liquid_glass", "material_you"
     val waveformSeekBar: Boolean = false
 )
 

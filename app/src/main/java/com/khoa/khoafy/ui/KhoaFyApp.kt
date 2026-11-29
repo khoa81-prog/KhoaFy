@@ -3,6 +3,7 @@
 package com.khoa.khoafy.ui
 
 import android.app.Activity
+import android.os.Build
 import android.content.Intent
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -1339,51 +1340,107 @@ fun SettingsScreen(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     )
+                    val paletteNow = LocalKhoaFyPalette.current
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         val styles = listOf(
-                            false to (if (isEnLang) "Classic" else "Cổ điển"),
-                            true to "Liquid Glass ✨"
+                            "classic" to (if (isEnLang) "Classic" else "Cổ điển"),
+                            "liquid_glass" to "Liquid Glass ✨",
+                            "material_you" to "Material You 🎨"
                         )
-                        styles.forEach { (glassVal, lbl) ->
-                            val isSel = state.settings.liquidGlass == glassVal
-                            Box(
-                                modifier = Modifier
+                        styles.forEach { (styleId, lbl) ->
+                            val isSel = state.settings.uiStyle == styleId
+                            val boxMod = when (styleId) {
+                                "liquid_glass" -> Modifier
                                     .weight(1f)
-                                    .then(
-                                        if (glassVal) {
-                                            Modifier.liquidGlassSurface(
-                                                shape = RoundedCornerShape(14.dp),
-                                                tintColor = if (isSel) Color(0xFF10201C) else Color(0xFF14181F),
-                                                tintWeight = if (isSel) 0.35f else 0.05f,
-                                                accentGlow = SpotifyGreen,
-                                                baseAlpha = if (isSel) 0.85f else 0.55f,
-                                                borderWidth = if (isSel) 1.4.dp else 0.9.dp
-                                            )
-                                        } else {
-                                            Modifier
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .background(if (isSel) SpotifyGreen else SpotifySurfaceLight)
-                                        }
+                                    .liquidGlassSurface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        tintColor = if (isSel) Color(0xFF10201C) else Color(0xFF14181F),
+                                        tintWeight = if (isSel) 0.35f else 0.05f,
+                                        accentGlow = SpotifyGreen,
+                                        baseAlpha = if (isSel) 0.85f else 0.55f,
+                                        borderWidth = if (isSel) 1.4.dp else 0.9.dp
                                     )
+                                "material_you" -> Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (isSel) paletteNow.primaryContainer else SpotifySurfaceLight)
+                                    .border(
+                                        width = if (isSel) 1.4.dp else 0.8.dp,
+                                        color = if (isSel) SpotifyGreen else paletteNow.outline.copy(alpha = 0.45f),
+                                        shape = RoundedCornerShape(14.dp)
+                                    )
+                                else -> Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (isSel) SpotifyGreen else SpotifySurfaceLight)
+                            }
+                            Box(
+                                modifier = boxMod
                                     .clickable {
-                                        player.updateSettings(state.settings.copy(liquidGlass = glassVal))
+                                        player.updateSettings(
+                                            state.settings.copy(
+                                                uiStyle = styleId,
+                                                liquidGlass = (styleId == "liquid_glass")
+                                            )
+                                        )
                                     }
-                                    .padding(vertical = 11.dp),
+                                    .padding(vertical = 11.dp, horizontal = 4.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     lbl,
                                     color = when {
-                                        isSel && !glassVal -> Color.Black
-                                        isSel && glassVal -> SpotifyGreen
+                                        isSel && styleId == "classic" -> Color.Black
+                                        isSel && styleId == "material_you" -> paletteNow.onPrimaryContainer
+                                        isSel && styleId == "liquid_glass" -> SpotifyGreen
                                         else -> SpotifyTextPrimary
                                     },
                                     fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+
+                    if (state.settings.uiStyle == "material_you" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        val isDyn = state.settings.themeId == "dynamic"
+                        Spacer(Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (isDyn) paletteNow.primaryContainer else SpotifySurfaceLight)
+                                .border(
+                                    width = if (isDyn) 1.2.dp else 0.8.dp,
+                                    color = if (isDyn) SpotifyGreen else paletteNow.outline.copy(alpha = 0.45f),
+                                    shape = RoundedCornerShape(14.dp)
+                                )
+                                .clickable {
+                                    player.updateSettings(state.settings.copy(themeId = if (isDyn) "green" else "dynamic"))
+                                }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    if (isEnLang) "Dynamic Wallpaper Color" else "Tự động theo màu Hình nền (Dynamic)",
+                                    color = if (isDyn) paletteNow.onPrimaryContainer else SpotifyTextPrimary,
+                                    fontWeight = FontWeight.SemiBold,
                                     fontSize = 13.sp
                                 )
+                                Text(
+                                    if (isEnLang) "Android 12+ Material You system palette" else "Tự lấy bảng màu Material You từ hình nền điện thoại",
+                                    color = SpotifyTextSecondary,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            if (isDyn) {
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(20.dp))
                             }
                         }
                     }
@@ -1444,7 +1501,9 @@ fun SettingsScreen(
                     Spacer(Modifier.height(6.dp))
                     val activeTheme = AppThemeColor.fromId(state.settings.themeId)
                     Text(
-                        if (isEnLang) activeTheme.nameEn else activeTheme.nameVi,
+                        if (state.settings.themeId == "dynamic" && state.settings.uiStyle == "material_you") {
+                            if (isEnLang) "Wallpaper Dynamic" else "Màu theo hình nền (Dynamic)"
+                        } else if (isEnLang) activeTheme.nameEn else activeTheme.nameVi,
                         color = SpotifyTextPrimary,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp
@@ -1948,7 +2007,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.4.3", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.4.4", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -2244,7 +2303,7 @@ fun KhoaFyApp(
 
     val strings = if (playbackState.settings.language == "en") EnglishStrings else VietnameseStrings
     val activeAccent = AppThemeColor.fromId(playbackState.settings.themeId).color
-    KhoaFyTheme(accentColor = activeAccent, liquidGlass = playbackState.settings.liquidGlass) {
+    KhoaFyTheme(accentColor = activeAccent, themeId = playbackState.settings.themeId, uiStyle = playbackState.settings.uiStyle) {
     CompositionLocalProvider(LocalStrings provides strings) {
         if (config == null) {
             LoginScreen(
@@ -2916,7 +2975,11 @@ private fun MainShell(
             }
             NavigationRail(
                 modifier = railMod,
-                containerColor = if (isLiquidGlass) Color.Transparent else Color(0xFF0A0A0A),
+                containerColor = when {
+                    isLiquidGlass -> Color.Transparent
+                    isMaterialYou -> LocalKhoaFyPalette.current.navBarBg
+                    else -> Color(0xFF0A0A0A)
+                },
                 contentColor = SpotifyTextPrimary
             ) {
                 Spacer(Modifier.height(12.dp))
@@ -2948,7 +3011,11 @@ private fun MainShell(
                         colors = NavigationRailItemDefaults.colors(
                             selectedIconColor = SpotifyGreen,
                             selectedTextColor = SpotifyGreen,
-                            indicatorColor = if (isLiquidGlass) SpotifyGreen.copy(alpha = 0.22f) else SpotifySurfaceLight
+                            indicatorColor = when {
+                                isLiquidGlass -> SpotifyGreen.copy(alpha = 0.22f)
+                                isMaterialYou -> LocalKhoaFyPalette.current.indicatorBg
+                                else -> SpotifySurfaceLight
+                            }
                         )
                     )
                 }
@@ -3075,10 +3142,15 @@ private fun MainShell(
             }
         }
     } else {
+        val pal = LocalKhoaFyPalette.current
+        val m3Mode = isMaterialYou
         Scaffold(
             containerColor = SpotifyBg,
             bottomBar = {
-                NavigationBar(containerColor = Color(0xFF0E0E0E)) {
+                NavigationBar(
+                    containerColor = if (m3Mode) pal.navBarBg else Color(0xFF0E0E0E),
+                    tonalElevation = if (m3Mode) 3.dp else 0.dp
+                ) {
                     NavTab.entries.forEach { tab ->
                         NavigationBarItem(
                             selected = currentTab == tab && detailTitle == null,
@@ -3096,11 +3168,18 @@ private fun MainShell(
                                     contentDescription = tab.label
                                 )
                             },
-                            label = { Text(navTabLabel(tab)) },
+                            label = {
+                                Text(
+                                    navTabLabel(tab),
+                                    fontWeight = if (m3Mode && currentTab == tab && detailTitle == null) FontWeight.Bold else FontWeight.Medium
+                                )
+                            },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = SpotifyGreen,
-                                selectedTextColor = SpotifyGreen,
-                                indicatorColor = SpotifySurfaceLight
+                                selectedIconColor = if (m3Mode) pal.onPrimaryContainer else SpotifyGreen,
+                                selectedTextColor = if (m3Mode) pal.textPrimary else SpotifyGreen,
+                                unselectedIconColor = pal.textSecondary,
+                                unselectedTextColor = pal.textSecondary,
+                                indicatorColor = if (m3Mode) pal.indicatorBg else SpotifySurfaceLight
                             )
                         )
                     }
@@ -3413,26 +3492,32 @@ private fun HomeTab(
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(HomeFilter.entries) { filter ->
                     val selected = selectedFilter == filter
-                    val chipMod = if (glassMode) {
-                        if (selected) {
-                            Modifier
-                                .clip(RoundedCornerShape(22.dp))
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(SpotifyGreen, lerp(SpotifyGreen, Color.Black, 0.16f))
-                                    )
+                    val m3Mode = isMaterialYou
+                    val pal = LocalKhoaFyPalette.current
+                    val chipMod = when {
+                        glassMode && selected -> Modifier
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(SpotifyGreen, lerp(SpotifyGreen, Color.Black, 0.16f))
                                 )
-                                .border(1.dp, Color.White.copy(alpha = 0.50f), RoundedCornerShape(22.dp))
-                        } else {
-                            Modifier.liquidGlassSurface(
-                                shape = RoundedCornerShape(22.dp),
-                                tintColor = Color(0xFF151B22),
-                                baseAlpha = 0.58f,
-                                borderWidth = 0.9.dp
                             )
-                        }
-                    } else {
-                        Modifier
+                            .border(1.dp, Color.White.copy(alpha = 0.50f), RoundedCornerShape(22.dp))
+                        glassMode -> Modifier.liquidGlassSurface(
+                            shape = RoundedCornerShape(22.dp),
+                            tintColor = Color(0xFF151B22),
+                            baseAlpha = 0.58f,
+                            borderWidth = 0.9.dp
+                        )
+                        m3Mode && selected -> Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(pal.primaryContainer)
+                            .border(1.dp, SpotifyGreen.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                        m3Mode -> Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.Transparent)
+                            .border(1.dp, pal.outline, RoundedCornerShape(10.dp))
+                        else -> Modifier
                             .clip(RoundedCornerShape(20.dp))
                             .background(if (selected) SpotifyGreen else SpotifySurfaceLight)
                     }
@@ -3443,7 +3528,11 @@ private fun HomeTab(
                     ) {
                         Text(
                             homeFilterLabel(filter),
-                            color = if (selected) Color.Black else SpotifyTextPrimary,
+                            color = when {
+                                selected && m3Mode -> pal.onPrimaryContainer
+                                selected -> Color.Black
+                                else -> SpotifyTextPrimary
+                            },
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp
                         )
@@ -4597,22 +4686,28 @@ private fun LibraryTab(
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(LibraryFilter.entries) { f ->
                     val selected = filter == f
-                    val chipMod = if (glassMode) {
-                        if (selected) {
-                            Modifier
-                                .clip(RoundedCornerShape(22.dp))
-                                .background(Brush.verticalGradient(listOf(SpotifyGreen, lerp(SpotifyGreen, Color.Black, 0.16f))))
-                                .border(1.dp, Color.White.copy(alpha = 0.50f), RoundedCornerShape(22.dp))
-                        } else {
-                            Modifier.liquidGlassSurface(
-                                shape = RoundedCornerShape(22.dp),
-                                tintColor = Color(0xFF151B22),
-                                baseAlpha = 0.58f,
-                                borderWidth = 0.9.dp
-                            )
-                        }
-                    } else {
-                        Modifier
+                    val m3Mode = isMaterialYou
+                    val pal = LocalKhoaFyPalette.current
+                    val chipMod = when {
+                        glassMode && selected -> Modifier
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(Brush.verticalGradient(listOf(SpotifyGreen, lerp(SpotifyGreen, Color.Black, 0.16f))))
+                            .border(1.dp, Color.White.copy(alpha = 0.50f), RoundedCornerShape(22.dp))
+                        glassMode -> Modifier.liquidGlassSurface(
+                            shape = RoundedCornerShape(22.dp),
+                            tintColor = Color(0xFF151B22),
+                            baseAlpha = 0.58f,
+                            borderWidth = 0.9.dp
+                        )
+                        m3Mode && selected -> Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(pal.primaryContainer)
+                            .border(1.dp, SpotifyGreen.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                        m3Mode -> Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.Transparent)
+                            .border(1.dp, pal.outline, RoundedCornerShape(10.dp))
+                        else -> Modifier
                             .clip(RoundedCornerShape(20.dp))
                             .background(if (selected) SpotifyGreen else SpotifySurfaceLight)
                     }
@@ -4623,7 +4718,11 @@ private fun LibraryTab(
                     ) {
                         Text(
                             libraryFilterLabel(f),
-                            color = if (selected) Color.Black else SpotifyTextPrimary,
+                            color = when {
+                                selected && m3Mode -> pal.onPrimaryContainer
+                                selected -> Color.Black
+                                else -> SpotifyTextPrimary
+                            },
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp
                         )
@@ -4641,14 +4740,27 @@ private fun LibraryTab(
                             .padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val m3Liked = isMaterialYou
+                        val palLiked = LocalKhoaFyPalette.current
                         Box(
                             modifier = Modifier
                                 .size(58.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Brush.linearGradient(listOf(Color(0xFF450AF5), Color(0xFFC4EFD9)))),
+                                .clip(RoundedCornerShape(if (m3Liked) 14.dp else 10.dp))
+                                .background(
+                                    if (m3Liked) {
+                                        Brush.linearGradient(listOf(SpotifyGreen, lerp(SpotifyGreen, Color.White, 0.22f)))
+                                    } else {
+                                        Brush.linearGradient(listOf(Color(0xFF450AF5), Color(0xFFC4EFD9)))
+                                    }
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Rounded.Favorite, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+                            Icon(
+                                Icons.Rounded.Favorite,
+                                contentDescription = null,
+                                tint = if (m3Liked) palLiked.bg else Color.White,
+                                modifier = Modifier.size(28.dp)
+                            )
                         }
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -4824,6 +4936,87 @@ private fun SongListDetailScreen(
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
                         ) {
                             Text(str.playAll, color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                    }
+                }
+            } else if (isMaterialYou) {
+                val pal = LocalKhoaFyPalette.current
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    lerp(pal.bg, SpotifyGreen, 0.34f),
+                                    pal.bg
+                                )
+                            )
+                        )
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            IconButton(
+                                onClick = onBack,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(pal.surface.copy(alpha = 0.72f))
+                            ) {
+                                Icon(Icons.Rounded.ArrowBack, contentDescription = "Back", tint = SpotifyTextPrimary)
+                            }
+                            if (coverUrl != null && !isWideDet) {
+                                CoverArtBox(
+                                    url = coverUrl,
+                                    contentDescription = title,
+                                    modifier = Modifier
+                                        .size(128.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                )
+                                Spacer(Modifier.size(40.dp))
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    title,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = SpotifyTextPrimary
+                                )
+                                if (!subtitle.isNullOrBlank()) {
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(subtitle, color = SpotifyTextSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            if (songs.isNotEmpty()) {
+                                Spacer(Modifier.width(12.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(54.dp)
+                                        .clip(CircleShape)
+                                        .background(SpotifyGreen)
+                                        .clickable { onPlaySong(0) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.PlayArrow,
+                                        contentDescription = str.playAll,
+                                        tint = pal.bg,
+                                        modifier = Modifier.size(32.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -5100,8 +5293,10 @@ private fun MiniPlayerBar(
     val progress = if (state.durationMs > 0) (state.positionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
 
     val glassMode = isLiquidGlass
-    val miniModifier = if (glassMode) {
-        Modifier
+    val m3Mode = isMaterialYou
+    val pal = LocalKhoaFyPalette.current
+    val miniModifier = when {
+        glassMode -> Modifier
             .fillMaxWidth()
             .liquidGlassSurface(
                 shape = RoundedCornerShape(26.dp),
@@ -5112,8 +5307,11 @@ private fun MiniPlayerBar(
                 borderWidth = 1.2.dp
             )
             .clickable(onClick = onClick)
-    } else {
-        Modifier
+        m3Mode -> Modifier
+            .fillMaxWidth()
+            .background(pal.surface)
+            .clickable(onClick = onClick)
+        else -> Modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 6.dp)
             .clip(RoundedCornerShape(10.dp))
@@ -5122,10 +5320,18 @@ private fun MiniPlayerBar(
     }
 
     Column(modifier = miniModifier) {
+        if (m3Mode) {
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.fillMaxWidth().height(2.5.dp),
+                color = SpotifyGreen,
+                trackColor = pal.surfaceLight
+            )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = if (glassMode) 12.dp else 10.dp, vertical = if (glassMode) 9.dp else 8.dp),
+                .padding(horizontal = if (glassMode || m3Mode) 14.dp else 10.dp, vertical = if (glassMode || m3Mode) 10.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             CoverArtBox(
@@ -5133,13 +5339,13 @@ private fun MiniPlayerBar(
                 contentDescription = song.title,
                 modifier = Modifier
                     .size(46.dp)
-                    .clip(if (glassMode) CircleShape else RoundedCornerShape(6.dp))
+                    .clip(if (glassMode) CircleShape else RoundedCornerShape(if (m3Mode) 8.dp else 6.dp))
                     .then(
                         if (glassMode) Modifier.border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
                         else Modifier
                     )
             )
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     song.title,
@@ -5190,12 +5396,14 @@ private fun MiniPlayerBar(
                 )
             }
         }
-        LinearProgressIndicator(
-            progress = { progress },
-            modifier = Modifier.fillMaxWidth().height(2.dp),
-            color = SpotifyTextPrimary,
-            trackColor = Color.White.copy(alpha = 0.15f)
-        )
+        if (!m3Mode) {
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.fillMaxWidth().height(2.dp),
+                color = SpotifyTextPrimary,
+                trackColor = Color.White.copy(alpha = 0.15f)
+            )
+        }
     }
 }
 
@@ -6427,8 +6635,10 @@ private fun SeekAndControls(
                     modifier = Modifier.size(if (compact) 30.dp else 36.dp)
                 )
             }
-            val playMod = if (glassMode) {
-                Modifier
+            val m3Mode = isMaterialYou
+            val pal = LocalKhoaFyPalette.current
+            val playMod = when {
+                glassMode -> Modifier
                     .size(if (compact) 56.dp else 68.dp)
                     .clip(CircleShape)
                     .background(
@@ -6441,8 +6651,12 @@ private fun SeekAndControls(
                     )
                     .border(1.4.dp, Color.White.copy(alpha = 0.85f), CircleShape)
                     .clickable(onClick = onPlayPause)
-            } else {
-                Modifier
+                m3Mode -> Modifier
+                    .size(if (compact) 56.dp else 68.dp)
+                    .clip(RoundedCornerShape(if (isPlaying) 20.dp else 34.dp))
+                    .background(SpotifyGreen)
+                    .clickable(onClick = onPlayPause)
+                else -> Modifier
                     .size(if (compact) 54.dp else 68.dp)
                     .clip(CircleShape)
                     .background(SpotifyTextPrimary)
