@@ -1150,20 +1150,78 @@ fun SettingsScreen(
         128 to str.qualityDataSaver
     )
 
-    Column(modifier = Modifier.fillMaxSize().background(SpotifyBg)) {
-        TopAppBar(
-            title = { Text(str.settingsTitle, style = MaterialTheme.typography.titleLarge) },
-            navigationIcon = {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.Rounded.ArrowBack, contentDescription = "Quay lại")
-                }
-            },
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = SpotifyBg,
-                titleContentColor = SpotifyTextPrimary,
-                navigationIconContentColor = SpotifyTextPrimary
+    val glassMode = isLiquidGlass
+    val settingsBg = if (glassMode) {
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.0f to lerp(Color(0xFF070A0D), SpotifyGreen, 0.24f),
+                0.28f to Color(0xFF080B0F),
+                1.0f to Color(0xFF05070A)
             )
         )
+    } else {
+        Brush.verticalGradient(listOf(SpotifyBg, SpotifyBg))
+    }
+
+    val settingsCardMod: @Composable () -> Modifier = {
+        if (glassMode) {
+            Modifier
+                .fillMaxWidth()
+                .liquidGlassSurface(
+                    shape = RoundedCornerShape(18.dp),
+                    tintColor = Color(0xFF10161F),
+                    tintWeight = 0.08f,
+                    accentGlow = SpotifyGreen,
+                    baseAlpha = 0.62f,
+                    borderWidth = 0.95.dp
+                )
+        } else {
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(SpotifySurface)
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize().background(settingsBg)) {
+        if (glassMode) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .liquidGlassSurface(shape = CircleShape, tintColor = Color(0xFF10161E), baseAlpha = 0.60f, borderWidth = 0.9.dp)
+                ) {
+                    Icon(Icons.Rounded.ArrowBack, contentDescription = "Quay lại", tint = SpotifyTextPrimary)
+                }
+                Text(
+                    str.settingsTitle,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = SpotifyTextPrimary
+                )
+            }
+        } else {
+            TopAppBar(
+                title = { Text(str.settingsTitle, style = MaterialTheme.typography.titleLarge) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.Rounded.ArrowBack, contentDescription = "Quay lại")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = SpotifyBg,
+                    titleContentColor = SpotifyTextPrimary,
+                    navigationIconContentColor = SpotifyTextPrimary
+                )
+            )
+        }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -1175,10 +1233,7 @@ fun SettingsScreen(
                 Text(str.sectionServer, color = SpotifyTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 Spacer(Modifier.height(8.dp))
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(SpotifySurface)
+                    modifier = settingsCardMod()
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -1225,20 +1280,32 @@ fun SettingsScreen(
                 Text(str.sectionLanguage, color = SpotifyTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 Spacer(Modifier.height(8.dp))
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(SpotifySurface)
+                    modifier = settingsCardMod()
                         .padding(8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     listOf("vi" to str.languageVi, "en" to str.languageEn).forEach { (code, label) ->
                         val selected = state.settings.language == code
-                        Box(
-                            modifier = Modifier
+                        val langBtnMod = if (glassMode) {
+                            if (selected) {
+                                Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Brush.verticalGradient(listOf(SpotifyGreen, lerp(SpotifyGreen, Color.Black, 0.16f))))
+                                    .border(1.dp, Color.White.copy(alpha = 0.50f), RoundedCornerShape(14.dp))
+                            } else {
+                                Modifier
+                                    .weight(1f)
+                                    .liquidGlassSurface(shape = RoundedCornerShape(14.dp), tintColor = Color(0xFF141B23), baseAlpha = 0.52f, borderWidth = 0.85.dp)
+                            }
+                        } else {
+                            Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(if (selected) SpotifyGreen else SpotifySurfaceLight)
+                        }
+                        Box(
+                            modifier = langBtnMod
                                 .clickable {
                                     player.updateSettings(state.settings.copy(language = code))
                                 }
@@ -1261,10 +1328,7 @@ fun SettingsScreen(
                 Text(str.sectionTheme, color = SpotifyTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 Spacer(Modifier.height(8.dp))
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(SpotifySurface)
+                    modifier = settingsCardMod()
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -1341,11 +1405,26 @@ fun SettingsScreen(
                         )
                         seekStyles.forEach { (isWave, lbl) ->
                             val isSel = state.settings.waveformSeekBar == isWave
-                            Box(
-                                modifier = Modifier
+                            val seekBtnMod = if (glassMode) {
+                                if (isSel) {
+                                    Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Brush.verticalGradient(listOf(SpotifyGreen, lerp(SpotifyGreen, Color.Black, 0.16f))))
+                                        .border(1.dp, Color.White.copy(alpha = 0.50f), RoundedCornerShape(14.dp))
+                                } else {
+                                    Modifier
+                                        .weight(1f)
+                                        .liquidGlassSurface(shape = RoundedCornerShape(14.dp), tintColor = Color(0xFF141B23), baseAlpha = 0.52f, borderWidth = 0.85.dp)
+                                }
+                            } else {
+                                Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(if (isSel) SpotifyGreen else SpotifySurfaceLight)
+                            }
+                            Box(
+                                modifier = seekBtnMod
                                     .clickable {
                                         player.updateSettings(state.settings.copy(waveformSeekBar = isWave))
                                     }
@@ -1406,10 +1485,7 @@ fun SettingsScreen(
                 Text(str.sectionHomeLayout, color = SpotifyTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 Spacer(Modifier.height(8.dp))
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(SpotifySurface)
+                    modifier = settingsCardMod()
                         .clickable { showHomeLayout = true }
                         .padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -1446,10 +1522,7 @@ fun SettingsScreen(
                 Text(str.sectionImportPlaylist, color = SpotifyTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 Spacer(Modifier.height(8.dp))
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(SpotifySurface)
+                    modifier = settingsCardMod()
                         .clickable { showImportPlaylist = true }
                         .padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -1486,10 +1559,7 @@ fun SettingsScreen(
                 Text(str.sectionAudioQuality, color = SpotifyTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 Spacer(Modifier.height(8.dp))
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(SpotifySurface)
+                    modifier = settingsCardMod()
                         .padding(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -1527,10 +1597,7 @@ fun SettingsScreen(
                 Text(str.sectionAudioEffects, color = SpotifyTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 Spacer(Modifier.height(8.dp))
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(SpotifySurface)
+                    modifier = settingsCardMod()
                         .padding(horizontal = 16.dp, vertical = 10.dp)
                 ) {
                     Row(
@@ -1590,10 +1657,7 @@ fun SettingsScreen(
                 Text(str.sectionConvenience, color = SpotifyTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 Spacer(Modifier.height(8.dp))
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(SpotifySurface)
+                    modifier = settingsCardMod()
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                 ) {
                     Row(
@@ -1671,10 +1735,7 @@ fun SettingsScreen(
                 Text(str.sectionCache, color = SpotifyTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 Spacer(Modifier.height(8.dp))
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(SpotifySurface)
+                    modifier = settingsCardMod()
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -1752,10 +1813,7 @@ fun SettingsScreen(
                 Text(str.sectionUpdate, color = SpotifyTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 Spacer(Modifier.height(8.dp))
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(SpotifySurface)
+                    modifier = settingsCardMod()
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -1890,7 +1948,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.4.2", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.4.3", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
