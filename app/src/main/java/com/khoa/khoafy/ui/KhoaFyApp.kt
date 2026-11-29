@@ -6062,6 +6062,77 @@ private fun AlbumInfoSheet(
 }
 
 @Composable
+private fun RelatedSongsSheet(
+    song: Song,
+    client: SubsonicClient,
+    currentSongId: String?,
+    onPlaySong: (List<Song>, Int) -> Unit,
+    onPlayNext: (Song) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val str = LocalStrings.current
+    var related by remember(song.id) { mutableStateOf<List<Song>>(emptyList()) }
+    var loading by remember(song.id) { mutableStateOf(true) }
+
+    LaunchedEffect(song.id) {
+        loading = true
+        related = client.getSimilarSongs(song, 18)
+        loading = false
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = SpotifySurface,
+        contentColor = SpotifyTextPrimary
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(str.relatedTitle, style = MaterialTheme.typography.titleLarge, color = SpotifyTextPrimary)
+                    Text(str.youMightAlsoLike, color = SpotifyTextSecondary, fontSize = 13.sp)
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Rounded.Close, contentDescription = str.closeLabel, tint = SpotifyTextSecondary)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            if (loading) {
+                Box(Modifier.fillMaxWidth().height(180.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = SpotifyGreen)
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    itemsIndexed(related) { idx, item ->
+                        SongRowItem(
+                            song = item,
+                            coverUrl = client.getCoverArtUrl(item.coverArtId, 200),
+                            isPlayingThis = item.id == currentSongId,
+                            onClick = {
+                                onPlaySong(related, idx)
+                                onDismiss()
+                            },
+                            onPlayNext = { onPlayNext(item) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun PortraitQueueSheet(
     client: SubsonicClient,
     state: PlaybackUiState,
