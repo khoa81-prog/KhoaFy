@@ -7,6 +7,12 @@ import android.content.Intent
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -155,6 +161,7 @@ fun CoverArtBox(
 fun WaveformSeekBar(
     value: Float,
     songId: String,
+    isPlaying: Boolean,
     accentColor: Color,
     glassMode: Boolean,
     onValueChange: (Float) -> Unit,
@@ -162,23 +169,33 @@ fun WaveformSeekBar(
     modifier: Modifier = Modifier
 ) {
     val clamped = value.coerceIn(0f, 1f)
-    val barCount = 52
+    val barCount = 56
     val barHeights = remember(songId) {
         val seed = songId.hashCode().toLong()
         List(barCount) { idx ->
             val pos = idx.toFloat() / (barCount - 1).coerceAtLeast(1)
-            // Natural musical envelope: softer intro/outro, energetic mid-track
-            val env = (0.36f + 0.64f * sin(pos * Math.PI).toFloat()).coerceIn(0.32f, 1f)
+            val env = (0.34f + 0.66f * sin(pos * Math.PI).toFloat()).coerceIn(0.30f, 1f)
             val h = abs(((seed * 1103515245L + idx * 1234567L) xor (idx * 2654435761L)) % 1000L).toFloat() / 1000f
-            val wave = 0.28f + 0.72f * (0.55f * h + 0.45f * abs(sin(idx * 0.62f + (seed % 17))).toFloat())
+            val wave = 0.24f + 0.76f * (0.52f * h + 0.48f * abs(sin(idx * 0.58f + (seed % 19))).toFloat())
             (wave * env).coerceIn(0.18f, 1.0f)
         }
     }
 
+    val infiniteTransition = rememberInfiniteTransition(label = "waveform_phase")
+    val animPhase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * Math.PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1400, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "waveform_phase_val"
+    )
+
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(38.dp)
+            .height(42.dp)
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
                     val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
@@ -204,19 +221,26 @@ fun WaveformSeekBar(
             val h = size.height
             if (w <= 0f || h <= 0f) return@Canvas
             val step = w / barCount
-            val barWidth = (step * 0.56f).coerceAtLeast(2.2f)
+            val barWidth = (step * 0.54f).coerceAtLeast(2.4f)
             val radius = CornerRadius(barWidth / 2f, barWidth / 2f)
             val activeX = clamped * w
 
             for (i in 0 until barCount) {
                 val cx = i * step + step * 0.5f
                 val left = cx - barWidth / 2f
-                val barH = (h * 0.86f * barHeights[i]).coerceAtLeast(barWidth)
-                val top = (h - barH) / 2f
                 val isPlayed = cx <= activeX
+                // Subtle Apple Music-style living pulse near active playhead while playing
+                val distToHead = abs(cx - activeX) / (w * 0.14f).coerceAtLeast(1f)
+                val pulseFactor = if (isPlaying && distToHead < 1.0f) {
+                    1.0f + (1.0f - distToHead) * 0.24f * sin(animPhase + i * 0.75f).toFloat()
+                } else {
+                    1.0f
+                }
+                val barH = (h * 0.86f * barHeights[i] * pulseFactor).coerceIn(barWidth, h * 0.94f)
+                val top = (h - barH) / 2f
 
                 val color = when {
-                    isPlayed && glassMode -> lerp(Color.White, accentColor, 0.55f)
+                    isPlayed && glassMode -> lerp(Color.White, accentColor, 0.50f)
                     isPlayed -> accentColor
                     glassMode -> Color.White.copy(alpha = 0.28f)
                     else -> Color.White.copy(alpha = 0.24f)
@@ -230,12 +254,12 @@ fun WaveformSeekBar(
             }
 
             // Crisp luminous playhead cursor
-            val headW = (barWidth * 1.15f).coerceAtLeast(3.2f)
+            val headW = (barWidth * 1.15f).coerceAtLeast(3.4f)
             val headX = activeX.coerceIn(headW / 2f, w - headW / 2f)
             drawRoundRect(
                 color = Color.White,
-                topLeft = Offset(headX - headW / 2f, h * 0.06f),
-                size = Size(headW, h * 0.88f),
+                topLeft = Offset(headX - headW / 2f, h * 0.04f),
+                size = Size(headW, h * 0.92f),
                 cornerRadius = CornerRadius(headW / 2f, headW / 2f)
             )
         }
@@ -1866,7 +1890,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.4.1", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.4.2", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -4159,7 +4183,11 @@ private fun SearchTab(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+    val glassMode = isLiquidGlass
+    val searchCfg = LocalConfiguration.current
+    val isWideSearch = searchCfg.screenWidthDp > searchCfg.screenHeightDp
+
+    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 16.dp)) {
         Text(str.searchTitle, style = MaterialTheme.typography.headlineMedium, color = SpotifyTextPrimary)
         Spacer(Modifier.height(10.dp))
 
@@ -4172,10 +4200,27 @@ private fun SearchTab(
             modes.forEach { (isLyricsMode, pair) ->
                 val (icon, label) = pair
                 val selected = searchByLyrics == isLyricsMode
-                Row(
-                    modifier = Modifier
+                val pillMod = if (glassMode) {
+                    if (selected) {
+                        Modifier
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(Brush.verticalGradient(listOf(SpotifyGreen, lerp(SpotifyGreen, Color.Black, 0.16f))))
+                            .border(1.dp, Color.White.copy(alpha = 0.50f), RoundedCornerShape(22.dp))
+                    } else {
+                        Modifier.liquidGlassSurface(
+                            shape = RoundedCornerShape(22.dp),
+                            tintColor = Color(0xFF141B23),
+                            baseAlpha = 0.58f,
+                            borderWidth = 0.9.dp
+                        )
+                    }
+                } else {
+                    Modifier
                         .clip(RoundedCornerShape(20.dp))
                         .background(if (selected) SpotifyGreen else SpotifySurfaceLight)
+                }
+                Row(
+                    modifier = pillMod
                         .clickable {
                             if (searchByLyrics != isLyricsMode) {
                                 searchByLyrics = isLyricsMode
@@ -4184,7 +4229,7 @@ private fun SearchTab(
                                 }
                             }
                         }
-                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
@@ -4204,41 +4249,70 @@ private fun SearchTab(
             }
         }
 
-        Spacer(Modifier.height(10.dp))
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            placeholder = {
-                Text(if (searchByLyrics) str.searchLyricsPlaceholder else str.searchPlaceholder)
-            },
-            leadingIcon = {
-                Icon(
-                    if (searchByLyrics) Icons.Rounded.Lyrics else Icons.Rounded.Search,
-                    contentDescription = null
+        Spacer(Modifier.height(12.dp))
+        val fieldBoxMod = if (glassMode) {
+            Modifier
+                .fillMaxWidth()
+                .liquidGlassSurface(
+                    shape = RoundedCornerShape(18.dp),
+                    tintColor = Color(0xFF101720),
+                    tintWeight = 0.12f,
+                    accentGlow = SpotifyGreen,
+                    baseAlpha = 0.68f,
+                    borderWidth = 1.0.dp
                 )
-            },
-            trailingIcon = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { query = "" }) {
-                            Icon(Icons.Rounded.Clear, contentDescription = "Xóa")
+        } else {
+            Modifier.fillMaxWidth()
+        }
+        Box(modifier = fieldBoxMod) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = {
+                    Text(if (searchByLyrics) str.searchLyricsPlaceholder else str.searchPlaceholder)
+                },
+                leadingIcon = {
+                    Icon(
+                        if (searchByLyrics) Icons.Rounded.Lyrics else Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = if (glassMode) SpotifyGreen else SpotifyTextSecondary
+                    )
+                },
+                trailingIcon = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(Icons.Rounded.Clear, contentDescription = "Xóa")
+                            }
+                        }
+                        IconButton(onClick = { launchVoiceSearch() }) {
+                            Icon(
+                                Icons.Rounded.Mic,
+                                contentDescription = "Voice Search",
+                                tint = SpotifyGreen
+                            )
                         }
                     }
-                    IconButton(onClick = { launchVoiceSearch() }) {
-                        Icon(
-                            Icons.Rounded.Mic,
-                            contentDescription = "Voice Search",
-                            tint = SpotifyGreen
-                        )
-                    }
-                }
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(12.dp),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { doSearch() }),
-            modifier = Modifier.fillMaxWidth()
-        )
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(if (glassMode) 18.dp else 12.dp),
+                colors = if (glassMode) {
+                    OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Color.Transparent,
+                        unfocusedBorderColor = Color.Transparent,
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
+                        focusedTextColor = SpotifyTextPrimary,
+                        unfocusedTextColor = SpotifyTextPrimary
+                    )
+                } else {
+                    OutlinedTextFieldDefaults.colors()
+                },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { doSearch() }),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
         Spacer(Modifier.height(10.dp))
 
         Row(
@@ -4251,12 +4325,25 @@ private fun SearchTab(
             } else {
                 Spacer(Modifier.width(1.dp))
             }
-            Button(
-                onClick = { doSearch() },
-                shape = RoundedCornerShape(20.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen)
-            ) {
-                Text(str.searchNow, color = Color.Black, fontWeight = FontWeight.Bold)
+            if (glassMode) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(Brush.verticalGradient(listOf(SpotifyGreen, lerp(SpotifyGreen, Color.Black, 0.16f))))
+                        .border(1.dp, Color.White.copy(alpha = 0.50f), RoundedCornerShape(22.dp))
+                        .clickable { doSearch() }
+                        .padding(horizontal = 20.dp, vertical = 9.dp)
+                ) {
+                    Text(str.searchNow, color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                }
+            } else {
+                Button(
+                    onClick = { doSearch() },
+                    shape = RoundedCornerShape(20.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen)
+                ) {
+                    Text(str.searchNow, color = Color.Black, fontWeight = FontWeight.Bold)
+                }
             }
         }
 
@@ -4264,12 +4351,22 @@ private fun SearchTab(
             Spacer(Modifier.height(8.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(history) { item ->
-                    Row(
-                        modifier = Modifier
+                    val histMod = if (glassMode) {
+                        Modifier.liquidGlassSurface(
+                            shape = RoundedCornerShape(18.dp),
+                            tintColor = Color(0xFF141B23),
+                            baseAlpha = 0.56f,
+                            borderWidth = 0.85.dp
+                        )
+                    } else {
+                        Modifier
                             .clip(RoundedCornerShape(18.dp))
                             .background(SpotifySurfaceLight)
+                    }
+                    Row(
+                        modifier = histMod
                             .clickable { doSearch(item) }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(Icons.Rounded.History, contentDescription = null, tint = SpotifyTextSecondary, modifier = Modifier.size(14.dp))
@@ -4295,8 +4392,8 @@ private fun SearchTab(
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(18.dp))
-                            .background(SpotifyGreen.copy(alpha = 0.16f))
-                            .border(1.dp, SpotifyGreen.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                            .background(SpotifyGreen.copy(alpha = 0.18f))
+                            .border(1.dp, SpotifyGreen.copy(alpha = 0.50f), RoundedCornerShape(18.dp))
                             .clickable {
                                 searchByLyrics = false
                                 doSearch(titleHint, lyricsMode = false)
@@ -4329,7 +4426,10 @@ private fun SearchTab(
                 Text(str.noSearchResults, color = SpotifyTextSecondary, fontSize = 13.sp)
             }
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(if (glassMode) 8.dp else 6.dp),
+                contentPadding = PaddingValues(bottom = if (glassMode && !isWideSearch) 176.dp else 16.dp)
+            ) {
                 itemsIndexed(results) { idx, song ->
                     SongRowItem(
                         song = song,
@@ -4399,10 +4499,39 @@ private fun LibraryTab(
         )
     }
 
+    val glassMode = isLiquidGlass
+    val libCfg = LocalConfiguration.current
+    val isWideLib = libCfg.screenWidthDp > libCfg.screenHeightDp
+
+    val cardMod: @Composable () -> Modifier = {
+        if (glassMode) {
+            Modifier
+                .fillMaxWidth()
+                .liquidGlassSurface(
+                    shape = RoundedCornerShape(16.dp),
+                    tintColor = Color(0xFF121821),
+                    tintWeight = 0.08f,
+                    accentGlow = SpotifyGreen,
+                    baseAlpha = 0.62f,
+                    borderWidth = 0.95.dp
+                )
+        } else {
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(SpotifySurface)
+        }
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 16.dp,
+            bottom = if (glassMode && !isWideLib) 176.dp else 20.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(if (glassMode) 10.dp else 12.dp)
     ) {
         item {
             Text(str.libraryTitle, style = MaterialTheme.typography.headlineMedium, color = SpotifyTextPrimary)
@@ -4410,10 +4539,27 @@ private fun LibraryTab(
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(LibraryFilter.entries) { f ->
                     val selected = filter == f
-                    Box(
-                        modifier = Modifier
+                    val chipMod = if (glassMode) {
+                        if (selected) {
+                            Modifier
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(Brush.verticalGradient(listOf(SpotifyGreen, lerp(SpotifyGreen, Color.Black, 0.16f))))
+                                .border(1.dp, Color.White.copy(alpha = 0.50f), RoundedCornerShape(22.dp))
+                        } else {
+                            Modifier.liquidGlassSurface(
+                                shape = RoundedCornerShape(22.dp),
+                                tintColor = Color(0xFF151B22),
+                                baseAlpha = 0.58f,
+                                borderWidth = 0.9.dp
+                            )
+                        }
+                    } else {
+                        Modifier
                             .clip(RoundedCornerShape(20.dp))
                             .background(if (selected) SpotifyGreen else SpotifySurfaceLight)
+                    }
+                    Box(
+                        modifier = chipMod
                             .clickable { filter = f }
                             .padding(horizontal = 16.dp, vertical = 8.dp)
                     ) {
@@ -4432,10 +4578,7 @@ private fun LibraryTab(
             LibraryFilter.PLAYLISTS -> {
                 item {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(SpotifySurface)
+                        modifier = cardMod()
                             .clickable { onOpenLikedSongs() }
                             .padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -4443,7 +4586,7 @@ private fun LibraryTab(
                         Box(
                             modifier = Modifier
                                 .size(58.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(10.dp))
                                 .background(Brush.linearGradient(listOf(Color(0xFF450AF5), Color(0xFFC4EFD9)))),
                             contentAlignment = Alignment.Center
                         ) {
@@ -4458,10 +4601,7 @@ private fun LibraryTab(
                 }
                 items(playlists, key = { it.id }) { pl ->
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(SpotifySurface)
+                        modifier = cardMod()
                             .combinedClickable(
                                 onClick = { onOpenPlaylist(pl) },
                                 onLongClick = { pendingDeletePlaylist = pl }
@@ -4472,7 +4612,7 @@ private fun LibraryTab(
                         CoverArtBox(
                             url = client.getCoverArtUrl(pl.coverArtId, 200),
                             contentDescription = pl.name,
-                            modifier = Modifier.size(58.dp).clip(RoundedCornerShape(8.dp)),
+                            modifier = Modifier.size(58.dp).clip(RoundedCornerShape(10.dp)),
                             fallbackIcon = Icons.Rounded.QueueMusic,
                             fallbackGradient = listOf(Color(0xFF1E3A5F), Color(0xFF151515))
                         )
@@ -4509,10 +4649,7 @@ private fun LibraryTab(
                 val artistsToShow = if (starredData.artists.isNotEmpty()) starredData.artists else allArtists
                 items(artistsToShow) { ar ->
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(SpotifySurface)
+                        modifier = cardMod()
                             .clickable { onOpenArtist(ar) }
                             .padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -4535,10 +4672,7 @@ private fun LibraryTab(
                 val albumsToShow = if (starredData.albums.isNotEmpty()) starredData.albums else newestAlbums
                 items(albumsToShow) { al ->
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(SpotifySurface)
+                        modifier = cardMod()
                             .clickable { onOpenAlbum(al) }
                             .padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -4546,7 +4680,7 @@ private fun LibraryTab(
                         CoverArtBox(
                             url = client.getCoverArtUrl(al.coverArtId, 200),
                             contentDescription = al.name,
-                            modifier = Modifier.size(58.dp).clip(RoundedCornerShape(8.dp)),
+                            modifier = Modifier.size(58.dp).clip(RoundedCornerShape(10.dp)),
                             fallbackIcon = Icons.Rounded.Album
                         )
                         Spacer(Modifier.width(12.dp))
@@ -4576,35 +4710,94 @@ private fun SongListDetailScreen(
     onPlayNext: (Song) -> Unit
 ) {
     val str = LocalStrings.current
-    Column(modifier = Modifier.fillMaxSize().background(SpotifyBg)) {
-        if (!isArtist) {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-                        if (!subtitle.isNullOrBlank()) {
-                            Text(subtitle, color = SpotifyTextSecondary, fontSize = 12.sp, maxLines = 1)
-                        }
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Rounded.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    if (songs.isNotEmpty()) {
-                        TextButton(onClick = { onPlaySong(0) }) {
-                            Text(str.playAll, color = SpotifyGreen, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = SpotifyBg,
-                    titleContentColor = SpotifyTextPrimary,
-                    navigationIconContentColor = SpotifyTextPrimary
-                )
+    val glassMode = isLiquidGlass
+    val detCfg = LocalConfiguration.current
+    val isWideDet = detCfg.screenWidthDp > detCfg.screenHeightDp
+
+    val rootBg = if (glassMode) {
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.0f to lerp(Color(0xFF070A0D), SpotifyGreen, 0.24f),
+                0.28f to Color(0xFF080B0F),
+                1.0f to Color(0xFF05070A)
             )
+        )
+    } else {
+        Brush.verticalGradient(listOf(SpotifyBg, SpotifyBg))
+    }
+
+    Column(modifier = Modifier.fillMaxSize().background(rootBg)) {
+        if (!isArtist) {
+            if (glassMode) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .liquidGlassSurface(shape = CircleShape, tintColor = Color(0xFF10161E), baseAlpha = 0.60f, borderWidth = 0.9.dp)
+                    ) {
+                        Icon(Icons.Rounded.ArrowBack, contentDescription = "Back", tint = SpotifyTextPrimary)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            title,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = SpotifyTextPrimary
+                        )
+                        if (!subtitle.isNullOrBlank()) {
+                            Text(subtitle, color = SpotifyTextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    if (songs.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(Brush.verticalGradient(listOf(SpotifyGreen, lerp(SpotifyGreen, Color.Black, 0.16f))))
+                                .border(1.dp, Color.White.copy(alpha = 0.50f), RoundedCornerShape(22.dp))
+                                .clickable { onPlaySong(0) }
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            Text(str.playAll, color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                    }
+                }
+            } else {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                            if (!subtitle.isNullOrBlank()) {
+                                Text(subtitle, color = SpotifyTextSecondary, fontSize = 12.sp, maxLines = 1)
+                            }
+                        }
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.Rounded.ArrowBack, contentDescription = "Back")
+                        }
+                    },
+                    actions = {
+                        if (songs.isNotEmpty()) {
+                            TextButton(onClick = { onPlaySong(0) }) {
+                                Text(str.playAll, color = SpotifyGreen, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = SpotifyBg,
+                        titleContentColor = SpotifyTextPrimary,
+                        navigationIconContentColor = SpotifyTextPrimary
+                    )
+                )
+            }
         }
         if (isLoading) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -4613,8 +4806,8 @@ private fun SongListDetailScreen(
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                contentPadding = PaddingValues(bottom = if (glassMode && !isWideDet) 176.dp else 18.dp),
+                verticalArrangement = Arrangement.spacedBy(if (glassMode) 8.dp else 6.dp)
             ) {
                 if (isArtist) {
                     item {
@@ -4638,7 +4831,7 @@ private fun SongListDetailScreen(
                                             listOf(
                                                 Color.Black.copy(alpha = 0.35f),
                                                 Color.Black.copy(alpha = 0.25f),
-                                                SpotifyBg
+                                                if (glassMode) Color(0xFF070A0D) else SpotifyBg
                                             )
                                         )
                                     )
@@ -4648,8 +4841,13 @@ private fun SongListDetailScreen(
                                 modifier = Modifier
                                     .align(Alignment.TopStart)
                                     .padding(12.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.45f))
+                                    .then(
+                                        if (glassMode) {
+                                            Modifier.liquidGlassSurface(shape = CircleShape, tintColor = Color(0xFF10161E), baseAlpha = 0.56f, borderWidth = 0.9.dp)
+                                        } else {
+                                            Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
+                                        }
+                                    )
                             ) {
                                 Icon(Icons.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
                             }
@@ -4702,8 +4900,21 @@ private fun SongListDetailScreen(
                         ) {
                             Text(str.topSongsHeader, style = MaterialTheme.typography.titleLarge, color = SpotifyTextPrimary)
                             if (songs.isNotEmpty()) {
-                                TextButton(onClick = { onPlaySong(0) }) {
-                                    Text(str.playAll, color = SpotifyGreen, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                if (glassMode) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(20.dp))
+                                            .background(Brush.verticalGradient(listOf(SpotifyGreen, lerp(SpotifyGreen, Color.Black, 0.16f))))
+                                            .border(1.dp, Color.White.copy(alpha = 0.50f), RoundedCornerShape(20.dp))
+                                            .clickable { onPlaySong(0) }
+                                            .padding(horizontal = 14.dp, vertical = 7.dp)
+                                    ) {
+                                        Text(str.playAll, color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    }
+                                } else {
+                                    TextButton(onClick = { onPlaySong(0) }) {
+                                        Text(str.playAll, color = SpotifyGreen, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    }
                                 }
                             }
                         }
@@ -4733,12 +4944,29 @@ private fun SongRowItem(
     onClick: () -> Unit,
     onPlayNext: (() -> Unit)? = null
 ) {
-    Row(
-        modifier = Modifier
+    val glassMode = isLiquidGlass
+    val rowMod = if (glassMode) {
+        Modifier
+            .fillMaxWidth()
+            .liquidGlassSurface(
+                shape = RoundedCornerShape(14.dp),
+                tintColor = Color(0xFF111720),
+                tintWeight = if (isPlayingThis) 0.24f else 0.04f,
+                accentGlow = SpotifyGreen,
+                baseAlpha = if (isPlayingThis) 0.78f else 0.56f,
+                borderWidth = if (isPlayingThis) 1.2.dp else 0.85.dp
+            )
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp, horizontal = 10.dp)
+    } else {
+        Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 6.dp, horizontal = 6.dp),
+            .padding(vertical = 6.dp, horizontal = 6.dp)
+    }
+    Row(
+        modifier = rowMod,
         verticalAlignment = Alignment.CenterVertically
     ) {
         CoverArtBox(
@@ -5946,6 +6174,8 @@ private fun NowPlayingScreen(
                             shuffleEnabled = state.shuffleEnabled,
                             repeatMode = state.repeatMode,
                             compact = false,
+                            songId = song.id,
+                            waveformMode = state.settings.waveformSeekBar,
                             onValueChange = { draggingPos = it },
                             onValueChangeFinished = {
                                 draggingPos?.let { player.seekTo((it * duration).toLong()) }
@@ -6074,6 +6304,7 @@ private fun SeekAndControls(
             WaveformSeekBar(
                 value = sliderVal,
                 songId = songId,
+                isPlaying = isPlaying,
                 accentColor = SpotifyGreen,
                 glassMode = glassMode,
                 onValueChange = onValueChange,

@@ -1,10 +1,10 @@
-# KhoaFy v1.4.1 (Full Liquid Glass Now Playing & Queue + Waveform Seekbar Option)
+# KhoaFy v1.4.2 (Living Waveform Seekbar Fix + Full Liquid Glass Across Search, Library & Mixes)
 
-## Nâng cấp trong v1.4.1
-- **Phủ trọn bộ `Liquid Glass ✨` cho màn hình Đang phát & Hàng chờ phát (cả Điện thoại & Màn hình xe)**:
-  - Thanh công cụ đỉnh màn hình Đang phát chuyển sang các nút tròn kính lỏng xuyên sáng kèm thẻ tiêu đề kính mờ.
-  - Cụm nút điều khiển phát nhạc (Trộn bài / Lùi / Phát-Tạm dừng / Kế tiếp / Lặp lại) nằm gọn trong viên thuốc kính lỏng nổi với nút Play/Pause ánh kính tỏa sáng.
-  - Thanh kéo mở Hàng chờ phía dưới (điện thoại), khung Hàng chờ/Lời bài hát bên phải (màn hình xe), bảng `PortraitQueueSheet` và các dòng bài hát sắp tới đều đồng bộ chất liệu Liquid Glass.
-- **Tùy chọn thanh Seek Bar dạng sóng (`Thanh thẳng` | `Dạng sóng 〰️`) trong Cài đặt**:
-  - Cho phép chuyển đổi ngay trong *Cài đặt → Giao diện & Màu chủ đạo*.
-  - Thanh sóng 52 cột bo tròn riêng theo từng bài hát, hỗ trợ chạm tua và vuốt kéo mượt mà.
+## Nâng cấp trong v1.4.2
+- **Sửa lỗi & nâng cấp thanh Seek Bar Dạng sóng (`WaveformSeekBar`) trên màn hình Đang phát dọc**:
+  - Đấu nối chuẩn tham số `waveformMode` và `songId` cho màn hình Đang phát trên điện thoại (trước đó mới ăn ở màn hình ngang trên xe).
+  - Bổ sung hiệu ứng sóng nhấp nhô mượt quanh đầu phát khi nhạc đang chạy, 56 cột sóng bo tròn có vạch chỉ vị trí phát sáng.
+- **Phủ trọn bộ `Liquid Glass ✨` cho Tìm kiếm, Thư viện và màn hình Chi tiết (Mixes / Album / Playlist / Nghệ sĩ)**:
+  - Tab **Tìm kiếm**: Thanh nhập liệu kính lỏng, nút chuyển chế độ, nút *Tìm ngay*, thẻ lịch sử và danh sách kết quả đồng bộ chất liệu kính mờ.
+  - Tab **Thư viện**: Thẻ lọc, thẻ *Bài hát đã thích*, *Playlist*, *Nghệ sĩ*, *Album* chuyển sang thẻ kính lỏng nổi viền sáng.
+  - Màn hình **Mixes / Album / Playlist**: Quầng sáng nền đỉnh, nút quay lại tròn kính lỏng, nút *PHÁT TẤT CẢ* phát sáng, toàn bộ hàng bài hát (`SongRowItem`) bọc kính lỏng có đệm đáy không bị che bởi thanh điều hướng nổi.
