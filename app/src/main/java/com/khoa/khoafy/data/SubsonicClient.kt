@@ -453,15 +453,15 @@ class SubsonicClient(val config: ServerConfig) {
 
     private fun cleanOnlineVideoTitle(raw: String): String {
         var s = raw
-            .replace(Regex("\([^)]*(official|video|mv|lyric|audio|hd|4k|live|karaoke|beat|full|ver|remix|nhạc|lời)[^)]*\)", RegexOption.IGNORE_CASE), " ")
-            .replace(Regex("\[[^\]]*\]"), " ")
-            .replace(Regex("【[^】]*】"), " ")
-            .replace(Regex("(?i)\b(official\s+music\s+video|official\s+video|official\s+mv|official\s+audio|music\s+video|lyric\s+video|lyrics|vietsub|karaoke|hd\s*1080p|4k)\b"), " ")
+            .replace(Regex("""\([^)]*(official|video|mv|lyric|audio|hd|4k|live|karaoke|beat|full|ver|remix|nhạc|lời)[^)]*\)""", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("""\[[^\]]*\]"""), " ")
+            .replace(Regex("""【[^】]*】"""), " ")
+            .replace(Regex("""(?i)\b(official\s+music\s+video|official\s+video|official\s+mv|official\s+audio|music\s+video|lyric\s+video|lyrics|vietsub|karaoke|hd\s*1080p|4k)\b"""), " ")
             .replace("|", " ")
             .replace("•", " ")
             .replace("–", " ")
             .replace("—", " ")
-            .replace(Regex("\s+"), " ")
+            .replace(Regex("""\s+"""), " ")
             .trim()
         // Remove trailing standalone hyphens/slashes
         s = s.trim('-', '/', ':', ' ')
@@ -519,7 +519,7 @@ class SubsonicClient(val config: ServerConfig) {
                 val html = resp.body?.string().orEmpty()
                 if (html.isBlank()) return@runCatching emptyList()
 
-                val titleRegex = Regex("\"title\":\{\"runs\":\[\{\"text\":\"([^\"\\]*(?:\\.[^\"\\]*)*)\"\}")
+                val titleRegex = Regex(""""title":\{"runs":\[\{"text":"([^"\\]*(?:\\.[^"\\]*)*)"\}""")
                 val chunks = html.split("\"videoRenderer\":")
                 val found = LinkedHashSet<String>()
                 for (c in chunks.drop(1).take(12)) {
