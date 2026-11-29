@@ -1674,7 +1674,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.3.7", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.3.8", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -3716,6 +3716,7 @@ private fun SearchTab(
     var searchByLyrics by remember { mutableStateOf(false) }
     var hasSearched by remember { mutableStateOf(false) }
     var results by remember { mutableStateOf<List<Song>>(emptyList()) }
+    var matchedLyricTitles by remember { mutableStateOf<List<String>>(emptyList()) }
     var history by remember(client.config.username) { mutableStateOf(prefs.loadSearchHistory()) }
     var searching by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -3729,10 +3730,13 @@ private fun SearchTab(
         history = prefs.loadSearchHistory()
         scope.launch {
             searching = true
-            results = if (lyricsMode) {
-                client.searchByLyrics(q)
+            if (lyricsMode) {
+                val res = client.searchByLyrics(q)
+                matchedLyricTitles = res.matchedTitles
+                results = res.songs
             } else {
-                client.searchOnline(q)
+                matchedLyricTitles = emptyList()
+                results = client.searchOnline(q)
             }
             searching = false
         }
@@ -3891,6 +3895,44 @@ private fun SearchTab(
         }
 
         Spacer(Modifier.height(12.dp))
+
+        if (!searching && searchByLyrics && matchedLyricTitles.isNotEmpty()) {
+            Text(
+                str.matchedLyricsLabel,
+                color = SpotifyGreen,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(6.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(matchedLyricTitles) { titleHint ->
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(SpotifyGreen.copy(alpha = 0.16f))
+                            .border(1.dp, SpotifyGreen.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                            .clickable {
+                                searchByLyrics = false
+                                doSearch(titleHint, lyricsMode = false)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            titleHint,
+                            color = SpotifyTextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
 
         if (searching) {
             Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {

@@ -157,7 +157,8 @@ data class AppStrings(
     val voiceSearchPromptSong: String,
     val voiceSearchPromptLyrics: String,
     val voiceNotSupported: String,
-    val noSearchResults: String
+    val noSearchResults: String,
+    val matchedLyricsLabel: String
 )
 
 val VietnameseStrings = AppStrings(
@@ -315,7 +316,8 @@ val VietnameseStrings = AppStrings(
     voiceSearchPromptSong = "Nói tên bài hát hoặc ca sĩ...",
     voiceSearchPromptLyrics = "Đọc một đoạn lời bài hát cần tìm...",
     voiceNotSupported = "Thiết bị chưa cài đặt nhận diện giọng nói (Google Voice).",
-    noSearchResults = "Không tìm thấy bài hát phù hợp. Hãy thử đoạn lời ngắn gọn hơn."
+    noSearchResults = "Không tìm thấy bài hát phù hợp. Hãy thử đoạn lời ngắn gọn hơn.",
+    matchedLyricsLabel = "Nhận diện từ lời bài hát:"
 )
 
 val EnglishStrings = AppStrings(
@@ -473,7 +475,8 @@ val EnglishStrings = AppStrings(
     voiceSearchPromptSong = "Say a song title or artist...",
     voiceSearchPromptLyrics = "Speak a line from the lyrics...",
     voiceNotSupported = "Voice recognition is not available on this device.",
-    noSearchResults = "No matching tracks found. Try a shorter lyric phrase."
+    noSearchResults = "No matching tracks found. Try a shorter lyric phrase.",
+    matchedLyricsLabel = "Matched from lyrics:"
 )
 
 val LocalStrings = staticCompositionLocalOf { VietnameseStrings }

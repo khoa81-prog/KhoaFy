@@ -446,25 +446,57 @@ class SubsonicClient(val config: ServerConfig) {
         parseSongs(arr)
     }.getOrDefault(emptyList())
 
-    private suspend fun lookupLrcLibCandidates(lyricQuery: String): List<Pair<String, String>> = withContext(Dispatchers.IO) {
+    data class LyricsSearchResult(
+        val matchedTitles: List<String>,
+        val songs: List<Song>
+    )
+
+    private fun cleanOnlineVideoTitle(raw: String): String {
+        var s = raw
+            .replace(Regex("\([^)]*(official|video|mv|lyric|audio|hd|4k|live|karaoke|beat|full|ver|remix|nhạc|lời)[^)]*\)", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("\[[^\]]*\]"), " ")
+            .replace(Regex("【[^】]*】"), " ")
+            .replace(Regex("(?i)\b(official\s+music\s+video|official\s+video|official\s+mv|official\s+audio|music\s+video|lyric\s+video|lyrics|vietsub|karaoke|hd\s*1080p|4k)\b"), " ")
+            .replace("|", " ")
+            .replace("•", " ")
+            .replace("–", " ")
+            .replace("—", " ")
+            .replace(Regex("\s+"), " ")
+            .trim()
+        // Remove trailing standalone hyphens/slashes
+        s = s.trim('-', '/', ':', ' ')
+        return s.take(75).trim()
+    }
+
+    // 1. Genius Full-Text Lyric Body Search API (no API key needed; indexes English & Vietnamese lyrics)
+    private suspend fun lookupGeniusLyricCandidates(lyricQuery: String): List<Pair<String, String>> = withContext(Dispatchers.IO) {
         runCatching {
             val encoded = URLEncoder.encode(lyricQuery, "UTF-8")
             val req = Request.Builder()
-                .url("https://lrclib.net/api/search?q=$encoded")
-                .header("User-Agent", "KhoaFy/1.3.7 (Android)")
+                .url("https://genius.com/api/search/lyric?q=$encoded")
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36")
+                .header("Accept", "application/json")
                 .build()
             http.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@runCatching emptyList()
                 val raw = resp.body?.string().orEmpty()
                 if (raw.isBlank()) return@runCatching emptyList()
-                val arr = JSONArray(raw)
+                val root = JSONObject(raw)
+                val sections = root.optJSONObject("response")?.optJSONArray("sections")
+                    ?: return@runCatching emptyList()
                 val pairs = LinkedHashSet<Pair<String, String>>()
-                for (i in 0 until minOf(arr.length(), 10)) {
-                    val o = arr.optJSONObject(i) ?: continue
-                    val track = o.optString("trackName", "").trim()
-                    val artist = o.optString("artistName", "").trim()
-                    if (track.isNotBlank()) {
-                        pairs.add(track to artist)
+                for (i in 0 until sections.length()) {
+                    val sec = sections.optJSONObject(i) ?: continue
+                    val hits = sec.optJSONArray("hits") ?: continue
+                    for (j in 0 until hits.length()) {
+                        val hit = hits.optJSONObject(j) ?: continue
+                        val res = hit.optJSONObject("result") ?: continue
+                        val title = res.optString("title", "").trim()
+                        val artist = res.optJSONObject("primary_artist")?.optString("name", "")?.trim().orEmpty()
+                        if (title.isNotBlank()) {
+                            pairs.add(title to artist)
+                        }
+                        if (pairs.size >= 4) break
                     }
                     if (pairs.size >= 4) break
                 }
@@ -473,34 +505,82 @@ class SubsonicClient(val config: ServerConfig) {
         }.getOrDefault(emptyList())
     }
 
-    suspend fun searchByLyrics(lyricSnippet: String, songCount: Int = 35): List<Song> = runCatching {
+    // 2. YouTube Web Lyric & Caption Search (very strong for Vietnamese Bolero / pre-1975 / V-pop & English lyrics)
+    private suspend fun lookupYouTubeLyricCandidates(lyricQuery: String): List<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val encoded = URLEncoder.encode(lyricQuery, "UTF-8")
+            val req = Request.Builder()
+                .url("https://www.youtube.com/results?search_query=$encoded")
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
+                .header("Accept-Language", "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7")
+                .build()
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching emptyList()
+                val html = resp.body?.string().orEmpty()
+                if (html.isBlank()) return@runCatching emptyList()
+
+                val titleRegex = Regex("\"title\":\{\"runs\":\[\{\"text\":\"([^\"\\]*(?:\\.[^\"\\]*)*)\"\}")
+                val chunks = html.split("\"videoRenderer\":")
+                val found = LinkedHashSet<String>()
+                for (c in chunks.drop(1).take(12)) {
+                    val m = titleRegex.find(c) ?: continue
+                    val rawEscaped = m.groupValues[1]
+                    val decoded = runCatching {
+                        JSONObject("{\"t\":\"$rawEscaped\"}").optString("t", rawEscaped)
+                    }.getOrDefault(rawEscaped)
+                    val cleaned = cleanOnlineVideoTitle(decoded)
+                    if (cleaned.length >= 2) {
+                        found.add(cleaned)
+                    }
+                    if (found.size >= 4) break
+                }
+                found.toList()
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun searchByLyrics(lyricSnippet: String, songCount: Int = 35): LyricsSearchResult = runCatching {
         val clean = lyricSnippet.trim()
-        if (clean.isEmpty()) return@runCatching emptyList()
+        if (clean.isEmpty()) return@runCatching LyricsSearchResult(emptyList(), emptyList())
 
         coroutineScope {
-            val dWithLyricsTag = async { searchOnline("$clean lyrics", songCount = 20) }
-            val dDirect = async { searchOnline(clean, songCount = 15) }
-            val dLrcMatches = async {
-                val candidates = lookupLrcLibCandidates(clean)
-                candidates.map { (track, artist) ->
-                    async {
-                        val q = if (artist.isNotBlank()) "$track $artist" else track
-                        searchOnline(q, songCount = 3)
-                    }
-                }.awaitAll().flatten()
+            val dGenius = async { lookupGeniusLyricCandidates(clean) }
+            val dYouTube = async { lookupYouTubeLyricCandidates(clean) }
+
+            val geniusPairs = dGenius.await()
+            val ytTitles = dYouTube.await()
+
+            val displayLabels = LinkedHashSet<String>()
+            val queryList = LinkedHashSet<String>()
+
+            geniusPairs.take(3).forEach { (track, artist) ->
+                val label = if (artist.isNotBlank()) "$track - $artist" else track
+                displayLabels.add(label)
+                queryList.add(if (artist.isNotBlank()) "$track $artist" else track)
+            }
+            ytTitles.take(3).forEach { t ->
+                displayLabels.add(t)
+                queryList.add(t)
             }
 
-            val lrcResolved = dLrcMatches.await()
-            val ytmLyrics = dWithLyricsTag.await()
-            val direct = dDirect.await()
+            val resolvedSongs = if (queryList.isNotEmpty()) {
+                queryList.take(4).map { q ->
+                    async { searchOnline(q, songCount = 8) }
+                }.awaitAll().flatten()
+            } else {
+                // Only fall back to raw Mirasonic query when online lyric servers returned nothing
+                searchOnline(clean, songCount = 15)
+            }
 
             val merged = LinkedHashMap<String, Song>()
-            lrcResolved.forEach { merged[it.id] = it }
-            ytmLyrics.forEach { merged[it.id] = it }
-            direct.forEach { merged[it.id] = it }
-            merged.values.take(songCount)
+            resolvedSongs.forEach { merged[it.id] = it }
+
+            LyricsSearchResult(
+                matchedTitles = displayLabels.take(4),
+                songs = merged.values.take(songCount)
+            )
         }
-    }.getOrDefault(emptyList())
+    }.getOrDefault(LyricsSearchResult(emptyList(), emptyList()))
 
     suspend fun createPlaylistWithSongs(name: String, songIds: List<String>): Result<String> = runCatching {
         val cleanName = name.trim().ifBlank { "KhoaFy Imported Playlist" }
