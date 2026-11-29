@@ -162,7 +162,9 @@ data class AppStrings(
     val tabAlbumInfo: String,
     val tabSongRadio: String,
     val playSongRadioBtn: String,
-    val radioTracksHeader: String
+    val radioTracksHeader: String,
+    val addedFavoriteArtistMsg: String,
+    val removedFavoriteArtistMsg: String
 )
 
 val VietnameseStrings = AppStrings(
@@ -325,7 +327,9 @@ val VietnameseStrings = AppStrings(
     tabAlbumInfo = "Album",
     tabSongRadio = "Radio bài hát",
     playSongRadioBtn = "Phát Radio bài hát",
-    radioTracksHeader = "DANH SÁCH RADIO TƯƠNG TỰ"
+    radioTracksHeader = "DANH SÁCH RADIO TƯƠNG TỰ",
+    addedFavoriteArtistMsg = "Đã thêm vào Nghệ sĩ yêu thích",
+    removedFavoriteArtistMsg = "Đã bỏ khỏi Nghệ sĩ yêu thích"
 )
 
 val EnglishStrings = AppStrings(
@@ -488,7 +492,9 @@ val EnglishStrings = AppStrings(
     tabAlbumInfo = "Album",
     tabSongRadio = "Song Radio",
     playSongRadioBtn = "Play Song Radio",
-    radioTracksHeader = "SIMILAR RADIO TRACKS"
+    radioTracksHeader = "SIMILAR RADIO TRACKS",
+    addedFavoriteArtistMsg = "Added to Favorite Artists",
+    removedFavoriteArtistMsg = "Removed from Favorite Artists"
 )
 
 val LocalStrings = staticCompositionLocalOf { VietnameseStrings }

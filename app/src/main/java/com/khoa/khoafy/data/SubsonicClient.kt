@@ -387,6 +387,18 @@ class SubsonicClient(val config: ServerConfig) {
         true
     }.getOrDefault(false)
 
+    suspend fun starArtist(artistId: String): Boolean = runCatching {
+        if (artistId.isBlank()) return@runCatching false
+        getJson("star.view", mapOf("artistId" to artistId))
+        true
+    }.getOrDefault(false)
+
+    suspend fun unstarArtist(artistId: String): Boolean = runCatching {
+        if (artistId.isBlank()) return@runCatching false
+        getJson("unstar.view", mapOf("artistId" to artistId))
+        true
+    }.getOrDefault(false)
+
     suspend fun scrobble(songId: String) {
         runCatching {
             getJson("scrobble.view", mapOf("id" to songId, "submission" to "true"))

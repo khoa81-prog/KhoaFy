@@ -2067,7 +2067,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.4.9", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.5.0", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -2651,6 +2651,8 @@ private fun MainShell(
     var detailSubtitle by remember { mutableStateOf<String?>(null) }
     var detailCoverUrl by remember { mutableStateOf<String?>(null) }
     var detailIsArtist by remember { mutableStateOf(false) }
+    var detailArtistId by remember { mutableStateOf("") }
+    var detailArtistCoverArtId by remember { mutableStateOf<String?>(null) }
     var detailSongs by remember { mutableStateOf<List<Song>>(emptyList()) }
     var isLoadingDetail by remember { mutableStateOf(false) }
 
@@ -2738,6 +2740,70 @@ private fun MainShell(
         }
     }
 
+    fun isArtistFavorite(artistId: String, artistName: String): Boolean {
+        val cleanId = artistId.trim()
+        val cleanName = artistName.trim()
+        return starredData.artists.any { ar ->
+            (cleanId.isNotBlank() && ar.id == cleanId) ||
+                (cleanName.isNotBlank() && ar.name.equals(cleanName, ignoreCase = true))
+        }
+    }
+
+    fun toggleStarArtist(artistId: String, artistName: String, coverArtId: String?, albumCount: Int = 1) {
+        val cleanName = artistName.trim()
+        val matched = allArtists.firstOrNull {
+            (artistId.isNotBlank() && it.id == artistId) ||
+                (cleanName.isNotBlank() && it.name.equals(cleanName, ignoreCase = true))
+        }
+        val resolvedId = artistId.ifBlank { matched?.id.orEmpty() }
+        if (resolvedId.isBlank()) return
+
+        val currentlyStarred = isArtistFavorite(resolvedId, cleanName)
+        val updatedArtists = if (currentlyStarred) {
+            starredData.artists.filterNot { ar ->
+                ar.id == resolvedId || (cleanName.isNotBlank() && ar.name.equals(cleanName, ignoreCase = true))
+            }
+        } else {
+            val newItem = ArtistItem(
+                id = resolvedId,
+                name = cleanName.ifBlank { matched?.name ?: "Nghệ sĩ" },
+                albumCount = matched?.albumCount ?: albumCount.coerceAtLeast(1),
+                coverArtId = coverArtId?.takeIf { it.isNotBlank() } ?: matched?.coverArtId ?: resolvedId
+            )
+            listOf(newItem) + starredData.artists.filterNot { it.id == resolvedId }
+        }
+
+        val nextStarred = starredData.copy(artists = updatedArtists)
+        starredData = nextStarred
+        toastInfo = (if (!currentlyStarred) str.addedFavoriteArtistMsg else str.removedFavoriteArtistMsg) to (!currentlyStarred)
+        toastSeq++
+
+        scope.launch {
+            val ok = if (currentlyStarred) {
+                client.unstarArtist(resolvedId)
+            } else {
+                client.starArtist(resolvedId)
+            }
+            if (ok) {
+                withContext(Dispatchers.IO) {
+                    prefs.saveHomeCache(
+                        cacheOwnerKey,
+                        HomeCacheSnapshot(
+                            randomSongs = randomSongs,
+                            selfHostedLosslessSongs = selfHostedLosslessSongs,
+                            newestAlbums = newestAlbums,
+                            recentAlbums = recentAlbums,
+                            mostPlayedAlbums = mostPlayedAlbums,
+                            playlists = playlists,
+                            starredData = nextStarred,
+                            allArtists = allArtists
+                        )
+                    )
+                }
+            }
+        }
+    }
+
     LaunchedEffect(client) {
         player.reloadForActiveAccount()
         if (starredData.songs.isNotEmpty()) {
@@ -2810,10 +2876,15 @@ private fun MainShell(
                         detailSubtitle = str.artistLabel
                         detailCoverUrl = client.getCoverArtUrl(s.coverArtId, 500)
                         detailIsArtist = true
-                        isLoadingDetail = true
                         val matchedArtist = allArtists.firstOrNull { it.name.equals(artistName, ignoreCase = true) }
                         val targetArtistId = s.artistId.ifBlank { matchedArtist?.id.orEmpty() }
+                        detailArtistId = targetArtistId
+                        detailArtistCoverArtId = matchedArtist?.coverArtId ?: s.coverArtId
+                        isLoadingDetail = true
                         detailSongs = client.getArtistSongs(targetArtistId, artistName)
+                        if (detailArtistId.isBlank()) {
+                            detailArtistId = detailSongs.firstOrNull { it.artistId.isNotBlank() }?.artistId.orEmpty()
+                        }
                         isLoadingDetail = false
                     }
                 }
@@ -2864,10 +2935,14 @@ private fun MainShell(
             detailSubtitle = str.artistLabel
             detailCoverUrl = client.getCoverArtUrl(ar.coverArtId, 500)
             detailIsArtist = true
+            detailArtistId = ar.id
+            detailArtistCoverArtId = ar.coverArtId
             isLoadingDetail = true
             detailSongs = client.getArtistSongs(ar.id, ar.name)
             if (detailCoverUrl == null) {
-                detailCoverUrl = client.getCoverArtUrl(detailSongs.firstOrNull()?.coverArtId, 500)
+                val fbCov = detailSongs.firstOrNull()?.coverArtId
+                detailCoverUrl = client.getCoverArtUrl(fbCov, 500)
+                if (detailArtistCoverArtId.isNullOrBlank()) detailArtistCoverArtId = fbCov
             }
             isLoadingDetail = false
         }
@@ -2882,13 +2957,18 @@ private fun MainShell(
                 detailSubtitle = str.artistLabel
                 detailCoverUrl = client.getCoverArtUrl(s.coverArtId, 500)
                 detailIsArtist = true
-                isLoadingDetail = true
                 val matchedArtist = allArtists.firstOrNull { it.name.equals(artistName, ignoreCase = true) }
                 val targetArtistId = s.artistId.ifBlank { matchedArtist?.id.orEmpty() }
+                detailArtistId = targetArtistId
+                detailArtistCoverArtId = matchedArtist?.coverArtId ?: s.coverArtId
+                isLoadingDetail = true
                 detailSongs = if (targetArtistId.isNotBlank()) {
                     client.getArtistSongs(targetArtistId, artistName)
                 } else {
                     client.searchOnline(artistName, songCount = 30)
+                }
+                if (detailArtistId.isBlank()) {
+                    detailArtistId = detailSongs.firstOrNull { it.artistId.isNotBlank() }?.artistId.orEmpty()
                 }
                 isLoadingDetail = false
             }
@@ -2998,6 +3078,16 @@ private fun MainShell(
                         subtitle = detailSubtitle,
                         coverUrl = detailCoverUrl,
                         isArtist = detailIsArtist,
+                        isArtistStarred = detailIsArtist && isArtistFavorite(detailArtistId, detailTitle.orEmpty()),
+                        onToggleStarArtist = if (detailIsArtist && detailArtistId.isNotBlank()) {
+                            {
+                                toggleStarArtist(
+                                    artistId = detailArtistId,
+                                    artistName = detailTitle.orEmpty(),
+                                    coverArtId = detailArtistCoverArtId ?: detailSongs.firstOrNull()?.coverArtId
+                                )
+                            }
+                        } else null,
                         songs = detailSongs,
                         isLoading = isLoadingDetail,
                         client = client,
@@ -3069,6 +3159,9 @@ private fun MainShell(
                             },
                             onOpenAlbum = openAlbum,
                             onOpenArtist = openArtist,
+                            onToggleStarArtist = { ar ->
+                                toggleStarArtist(ar.id, ar.name, ar.coverArtId, ar.albumCount)
+                            },
                             onOpenLikedSongs = openLikedSongs,
                             onPlaySong = { list, idx -> player.playQueue(client, list, idx) },
                             onPlayNext = handlePlayNext
@@ -4918,6 +5011,7 @@ private fun LibraryTab(
     onDeletePlaylist: (PlaylistItem) -> Unit,
     onOpenAlbum: (AlbumItem) -> Unit,
     onOpenArtist: (ArtistItem) -> Unit,
+    onToggleStarArtist: (ArtistItem) -> Unit,
     onOpenLikedSongs: () -> Unit,
     onPlaySong: (List<Song>, Int) -> Unit,
     onPlayNext: (Song) -> Unit
@@ -5131,8 +5225,17 @@ private fun LibraryTab(
                 }
             }
             LibraryFilter.ARTISTS -> {
-                val artistsToShow = if (starredData.artists.isNotEmpty()) starredData.artists else allArtists
-                items(artistsToShow) { ar ->
+                val starredIds = remember(starredData.artists) { starredData.artists.map { it.id }.toSet() }
+                val starredNames = remember(starredData.artists) { starredData.artists.map { it.name.lowercase() }.toSet() }
+                // Show favorited artists first, followed by other library artists so user can heart/unheart any artist easily
+                val artistsToShow = remember(starredData.artists, allArtists) {
+                    val merged = LinkedHashMap<String, ArtistItem>()
+                    starredData.artists.forEach { merged[it.id] = it }
+                    allArtists.forEach { if (it.id !in merged) merged[it.id] = it }
+                    merged.values.toList()
+                }
+                items(artistsToShow, key = { it.id }) { ar ->
+                    val isFav = ar.id in starredIds || ar.name.lowercase() in starredNames
                     Row(
                         modifier = cardMod()
                             .clickable { onOpenArtist(ar) }
@@ -5147,8 +5250,15 @@ private fun LibraryTab(
                         )
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(ar.name, color = SpotifyTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                            Text(ar.name, color = SpotifyTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text("Nghệ sĩ • ${ar.albumCount} album", color = SpotifyTextSecondary, fontSize = 13.sp)
+                        }
+                        IconButton(onClick = { onToggleStarArtist(ar) }) {
+                            Icon(
+                                if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                contentDescription = "Yêu thích nghệ sĩ",
+                                tint = if (isFav) SpotifyGreen else SpotifyTextSecondary
+                            )
                         }
                     }
                 }
@@ -5186,6 +5296,8 @@ private fun SongListDetailScreen(
     subtitle: String?,
     coverUrl: String? = null,
     isArtist: Boolean = false,
+    isArtistStarred: Boolean = false,
+    onToggleStarArtist: (() -> Unit)? = null,
     songs: List<Song>,
     isLoading: Boolean,
     client: SubsonicClient,
@@ -5438,21 +5550,64 @@ private fun SongListDetailScreen(
                                         fontSize = 13.sp
                                     )
                                 }
-                                if (songs.isNotEmpty()) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(54.dp)
-                                            .clip(CircleShape)
-                                            .background(SpotifyTextPrimary)
-                                            .clickable { onPlaySong(0) },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.PlayArrow,
-                                            contentDescription = str.playAll,
-                                            tint = Color.Black,
-                                            modifier = Modifier.size(34.dp)
-                                        )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    if (onToggleStarArtist != null) {
+                                        val favBtnMod = if (glassMode) {
+                                            Modifier
+                                                .size(46.dp)
+                                                .liquidGlassSurface(
+                                                    shape = CircleShape,
+                                                    tintColor = if (isArtistStarred) Color(0xFF10201C) else Color(0xFF10161E),
+                                                    tintWeight = if (isArtistStarred) 0.35f else 0.06f,
+                                                    accentGlow = SpotifyGreen,
+                                                    baseAlpha = 0.72f,
+                                                    borderWidth = 1.dp
+                                                )
+                                        } else {
+                                            Modifier
+                                                .size(46.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (isArtistStarred) SpotifyGreen.copy(alpha = 0.22f)
+                                                    else Color.Black.copy(alpha = 0.45f)
+                                                )
+                                                .border(
+                                                    1.dp,
+                                                    if (isArtistStarred) SpotifyGreen else Color.White.copy(alpha = 0.30f),
+                                                    CircleShape
+                                                )
+                                        }
+                                        IconButton(
+                                            onClick = onToggleStarArtist,
+                                            modifier = favBtnMod
+                                        ) {
+                                            Icon(
+                                                if (isArtistStarred) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                                contentDescription = "Yêu thích nghệ sĩ",
+                                                tint = if (isArtistStarred) SpotifyGreen else Color.White,
+                                                modifier = Modifier.size(24.dp)
+                                            )
+                                        }
+                                    }
+                                    if (songs.isNotEmpty()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(54.dp)
+                                                .clip(CircleShape)
+                                                .background(if (isMaterialYou) SpotifyGreen else SpotifyTextPrimary)
+                                                .clickable { onPlaySong(0) },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.PlayArrow,
+                                                contentDescription = str.playAll,
+                                                tint = Color.Black,
+                                                modifier = Modifier.size(34.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
