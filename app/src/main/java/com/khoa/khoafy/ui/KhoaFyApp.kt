@@ -5225,15 +5225,13 @@ private fun LibraryTab(
                 }
             }
             LibraryFilter.ARTISTS -> {
-                val starredIds = remember(starredData.artists) { starredData.artists.map { it.id }.toSet() }
-                val starredNames = remember(starredData.artists) { starredData.artists.map { it.name.lowercase() }.toSet() }
+                val starredIds = starredData.artists.map { it.id }.toSet()
+                val starredNames = starredData.artists.map { it.name.lowercase() }.toSet()
                 // Show favorited artists first, followed by other library artists so user can heart/unheart any artist easily
-                val artistsToShow = remember(starredData.artists, allArtists) {
-                    val merged = LinkedHashMap<String, ArtistItem>()
-                    starredData.artists.forEach { merged[it.id] = it }
-                    allArtists.forEach { if (it.id !in merged) merged[it.id] = it }
-                    merged.values.toList()
-                }
+                val artistsToShow = LinkedHashMap<String, ArtistItem>().apply {
+                    starredData.artists.forEach { put(it.id, it) }
+                    allArtists.forEach { if (it.id !in this) put(it.id, it) }
+                }.values.toList()
                 items(artistsToShow, key = { it.id }) { ar ->
                     val isFav = ar.id in starredIds || ar.name.lowercase() in starredNames
                     Row(
