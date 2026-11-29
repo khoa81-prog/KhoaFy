@@ -661,14 +661,22 @@ fun HomeLayoutDialog(
     onDismiss: () -> Unit
 ) {
     val str = LocalStrings.current
+    val listState = rememberLazyListState()
+    val haptic = LocalHapticFeedback.current
+
     var order by remember(settings.homeSectionOrder) { mutableStateOf(settings.homeSectionOrder) }
     var hidden by remember(settings.hiddenHomeSections) { mutableStateOf(settings.hiddenHomeSections) }
+    var draggingIndex by remember { mutableStateOf<Int?>(null) }
+    var dragOffsetY by remember { mutableStateOf(0f) }
 
     fun applyChange(newOrder: List<String>, newHidden: Set<String>) {
         order = newOrder
         hidden = newHidden
         onUpdateSettings(settings.copy(homeSectionOrder = newOrder, hiddenHomeSections = newHidden))
     }
+
+    val latestOrder by rememberUpdatedState(order)
+    val latestHidden by rememberUpdatedState(hidden)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -684,19 +692,88 @@ fun HomeLayoutDialog(
         },
         text = {
             LazyColumn(
-                modifier = Modifier.heightIn(max = 420.dp),
+                state = listState,
+                modifier = Modifier
+                    .heightIn(max = 430.dp)
+                    .pointerInput(Unit) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { offset ->
+                                val hit = listState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
+                                    offset.y.toInt() in item.offset..(item.offset + item.size)
+                                }
+                                if (hit != null && hit.index in latestOrder.indices) {
+                                    draggingIndex = hit.index
+                                    dragOffsetY = 0f
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                }
+                            },
+                            onDrag = { change, dragAmount ->
+                                val curIdx = draggingIndex ?: return@detectDragGesturesAfterLongPress
+                                change.consume()
+                                dragOffsetY += dragAmount.y
+
+                                val itemInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == curIdx }
+                                val stepPx = (itemInfo?.size ?: 130).toFloat().coerceAtLeast(76f)
+
+                                if (dragOffsetY > stepPx * 0.65f && curIdx < latestOrder.lastIndex) {
+                                    val mutable = latestOrder.toMutableList()
+                                    val moved = mutable.removeAt(curIdx)
+                                    mutable.add(curIdx + 1, moved)
+                                    applyChange(mutable, latestHidden)
+                                    draggingIndex = curIdx + 1
+                                    dragOffsetY -= stepPx
+                                } else if (dragOffsetY < -stepPx * 0.65f && curIdx > 0) {
+                                    val mutable = latestOrder.toMutableList()
+                                    val moved = mutable.removeAt(curIdx)
+                                    mutable.add(curIdx - 1, moved)
+                                    applyChange(mutable, latestHidden)
+                                    draggingIndex = curIdx - 1
+                                    dragOffsetY += stepPx
+                                }
+                            },
+                            onDragEnd = {
+                                draggingIndex = null
+                                dragOffsetY = 0f
+                            },
+                            onDragCancel = {
+                                draggingIndex = null
+                                dragOffsetY = 0f
+                            }
+                        )
+                    },
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 itemsIndexed(order, key = { _, id -> id }) { idx, secId ->
                     val isVisible = secId !in hidden
+                    val isDragging = draggingIndex == idx
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .zIndex(if (isDragging) 1f else 0f)
+                            .graphicsLayer {
+                                translationY = if (isDragging) dragOffsetY else 0f
+                                scaleX = if (isDragging) 1.03f else 1f
+                                scaleY = if (isDragging) 1.03f else 1f
+                            }
                             .clip(RoundedCornerShape(10.dp))
-                            .background(SpotifySurfaceLight)
+                            .background(if (isDragging) Color(0xFF333333) else SpotifySurfaceLight)
+                            .then(
+                                if (isDragging) {
+                                    Modifier.border(1.5.dp, SpotifyGreen, RoundedCornerShape(10.dp))
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Icon(
+                            Icons.Rounded.DragHandle,
+                            contentDescription = null,
+                            tint = if (isDragging) SpotifyGreen else Color.White.copy(alpha = 0.4f),
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 homeSectionDisplayName(secId),
@@ -707,44 +784,7 @@ fun HomeLayoutDialog(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        IconButton(
-                            onClick = {
-                                if (idx > 0) {
-                                    val mutable = order.toMutableList()
-                                    val item = mutable.removeAt(idx)
-                                    mutable.add(idx - 1, item)
-                                    applyChange(mutable, hidden)
-                                }
-                            },
-                            enabled = idx > 0,
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.ArrowUpward,
-                                contentDescription = "Up",
-                                tint = if (idx > 0) SpotifyTextPrimary else Color.White.copy(alpha = 0.2f),
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                if (idx < order.lastIndex) {
-                                    val mutable = order.toMutableList()
-                                    val item = mutable.removeAt(idx)
-                                    mutable.add(idx + 1, item)
-                                    applyChange(mutable, hidden)
-                                }
-                            },
-                            enabled = idx < order.lastIndex,
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.ArrowDownward,
-                                contentDescription = "Down",
-                                tint = if (idx < order.lastIndex) SpotifyTextPrimary else Color.White.copy(alpha = 0.2f),
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                        Spacer(Modifier.width(8.dp))
                         Switch(
                             checked = isVisible,
                             onCheckedChange = { checked ->
@@ -1629,7 +1669,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.3.5", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.3.6", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -1657,9 +1697,17 @@ fun QueueListContent(
     val latestQueue by rememberUpdatedState(state.queue)
     val latestOnMove by rememberUpdatedState(onMove)
 
+    val playedRowBg = Color(0xFF0A0A0A)
     val baseRowBg = remember(accentColor) { lerp(Color(0xFF141414), accentColor, 0.28f) }
     val activeRowBg = remember(accentColor) { lerp(Color(0xFF1B1B1B), accentColor, 0.50f) }
     val dragRowBg = remember(accentColor) { lerp(Color(0xFF242424), accentColor, 0.65f) }
+
+    // Auto-scroll so the currently playing track stays pinned at the top whenever track changes
+    LaunchedEffect(state.currentIndex, state.queue.size) {
+        if (draggingIndex == null && state.currentIndex in state.queue.indices) {
+            listState.animateScrollToItem(state.currentIndex)
+        }
+    }
 
     LazyColumn(
         state = listState,
@@ -1718,9 +1766,11 @@ fun QueueListContent(
                 }
             )
 
+            val isPlayed = state.currentIndex >= 0 && idx < state.currentIndex
             val rowBg = when {
                 isDragging -> dragRowBg
                 idx == state.currentIndex -> activeRowBg
+                isPlayed -> playedRowBg
                 else -> baseRowBg
             }
 
@@ -1784,16 +1834,29 @@ fun QueueListContent(
                             .padding(start = 8.dp, end = 10.dp, top = 7.dp, bottom = 7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        CoverArtBox(
-                            url = client.getCoverArtUrl(song.coverArtId, 200),
-                            contentDescription = song.title,
-                            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(6.dp))
-                        )
+                        Box(modifier = Modifier.size(44.dp).clip(RoundedCornerShape(6.dp))) {
+                            CoverArtBox(
+                                url = client.getCoverArtUrl(song.coverArtId, 200),
+                                contentDescription = song.title,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            if (isPlayed && !isDragging) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color.Black.copy(alpha = 0.62f))
+                                )
+                            }
+                        }
                         Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 song.title,
-                                color = if (idx == state.currentIndex) SpotifyGreen else SpotifyTextPrimary,
+                                color = when {
+                                    idx == state.currentIndex -> SpotifyGreen
+                                    isPlayed && !isDragging -> SpotifyTextSecondary.copy(alpha = 0.45f)
+                                    else -> SpotifyTextPrimary
+                                },
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 14.sp,
                                 maxLines = 1,
@@ -1801,7 +1864,11 @@ fun QueueListContent(
                             )
                             Text(
                                 song.artist,
-                                color = SpotifyTextSecondary,
+                                color = if (isPlayed && !isDragging) {
+                                    SpotifyTextSecondary.copy(alpha = 0.32f)
+                                } else {
+                                    SpotifyTextSecondary
+                                },
                                 fontSize = 12.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -1810,7 +1877,11 @@ fun QueueListContent(
                         Icon(
                             Icons.Rounded.DragHandle,
                             contentDescription = null,
-                            tint = if (isDragging) SpotifyGreen else Color.White.copy(alpha = 0.35f),
+                            tint = when {
+                                isDragging -> SpotifyGreen
+                                isPlayed -> Color.White.copy(alpha = 0.16f)
+                                else -> Color.White.copy(alpha = 0.35f)
+                            },
                             modifier = Modifier.size(20.dp)
                         )
                     }

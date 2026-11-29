@@ -24,8 +24,8 @@ object HomeSectionIds {
 
     val DEFAULT_ORDER = listOf(
         QUICK_GRID,
-        RECENTLY_PLAYED,
         DAILY_MIX,
+        RECENTLY_PLAYED,
         RECENT_ALBUMS,
         MOST_PLAYED,
         SELF_HOSTED,

@@ -1,8 +1,6 @@
-# KhoaFy v1.3.5 (Per-User Persistent History + 4-Row Swipeable Favorite Songs)
+# KhoaFy v1.3.6 (Auto-Scroll Queue + Dim Played Tracks + Drag-Reorder Home Layout)
 
-## Nâng cấp trong v1.3.5
-- **Lưu lịch sử & dữ liệu riêng biệt cho từng tài khoản trên cùng thiết bị**:
-  - Tách khoá lưu trữ theo từng tài khoản (`urlHash_username`) cho *Đã phát gần đây*, *Lịch sử tìm kiếm*, *Danh sách playlist đã ẩn* và *Cache Trang chủ 0ms*.
-  - Khi đăng xuất và chuyển qua lại giữa tài khoản admin và member, lịch sử của mỗi người được giữ nguyên độc lập chứ không bị xóa mất.
-  - Khi một tài khoản lần đầu đăng nhập trên máy mới (chưa có lịch sử cục bộ), app tự kéo bài từ *Album nghe gần đây* trên Mirasonic để điền sẵn mục *Đã phát gần đây*.
-- **Thiết kế lại mục "Bài hát yêu thích" dạng 4 hàng vuốt ngang**: Đồng bộ kiểu hiển thị gọn gàng với *Gợi ý nghe nhanh* (4 hàng × tối đa 5 cột = 20 bài vuốt ngang mượt, giữ nguyên nút *Xem tất cả*).
+## Nâng cấp trong v1.3.6
+- **Tự động cuộn Hàng chờ khi chuyển bài (cả Màn hình xe & Điện thoại)**: Mỗi khi sang bài mới hoặc mở danh sách hàng chờ, bài đang phát luôn tự động cuộn mượt lên vị trí trên cùng để dễ theo dõi các bài kế tiếp.
+- **Làm tối (đen mờ) các bài đã phát phía trên**: Toàn bộ các bài đã nghe qua nằm phía trên bài hiện tại được hạ sáng nền `#0A0A0A`, phủ lớp tối ảnh bìa và làm mờ chữ giúp phân biệt rõ ràng với bài đang phát và các bài sắp tới.
+- **Kéo thả sắp xếp Bố cục Trang chủ & cập nhật thứ tự mặc định**: Bỏ mũi tên lên/xuống trong *Tùy chỉnh bố cục Trang chủ*, thay bằng cơ chế nhấn giữ kéo thả (Long-press & Drag) giống Hàng chờ, đồng thời đặt thứ tự mặc định mới đưa **Your mixes** lên ngay sau **Lối tắt đầu trang**.
