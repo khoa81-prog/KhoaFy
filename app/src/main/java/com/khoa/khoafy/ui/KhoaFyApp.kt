@@ -55,6 +55,11 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.path
+
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.input.pointer.pointerInput
@@ -101,6 +106,103 @@ enum class HomeFilter(val label: String) {
     SELF_HOSTED("Tự host"),
     FAVORITES("Yêu thích"),
     ARTISTS("Nghệ sĩ")
+}
+
+
+private val LocalOnSongLongPress = staticCompositionLocalOf<((Song) -> Unit)?> { null }
+
+// YTM-style "Play Next" icon: L-shaped arrow curving UP-RIGHT on the left + 3 horizontal lines on the right
+private val PlayNextQueueIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "PlayNextQueue",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        // Vertical stem going up and turning right into top-left arrow
+        path(
+            stroke = SolidColor(Color.White),
+            strokeLineWidth = 1.9f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            moveTo(4.5f, 18.5f)
+            lineTo(4.5f, 7.5f)
+            lineTo(9.5f, 7.5f)
+        }
+        // Arrowhead pointing right at top
+        path(
+            stroke = SolidColor(Color.White),
+            strokeLineWidth = 1.9f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            moveTo(7.2f, 5.2f)
+            lineTo(9.8f, 7.5f)
+            lineTo(7.2f, 9.8f)
+        }
+        // 3 horizontal queue lines on the right
+        path(
+            stroke = SolidColor(Color.White),
+            strokeLineWidth = 2.0f,
+            strokeLineCap = StrokeCap.Round
+        ) {
+            moveTo(13.0f, 7.5f)
+            lineTo(20.5f, 7.5f)
+            moveTo(9.5f, 12.5f)
+            lineTo(20.5f, 12.5f)
+            moveTo(9.5f, 17.5f)
+            lineTo(20.5f, 17.5f)
+        }
+    }.build()
+}
+
+// YTM-style "Add to Queue" icon: L-shaped arrow curving DOWN-RIGHT on the left + 3 horizontal lines on the right
+private val AddToQueueBottomIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "AddToQueueBottom",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        // Vertical stem going down and turning right into bottom-left arrow
+        path(
+            stroke = SolidColor(Color.White),
+            strokeLineWidth = 1.9f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            moveTo(4.5f, 5.5f)
+            lineTo(4.5f, 16.5f)
+            lineTo(9.5f, 16.5f)
+        }
+        // Arrowhead pointing right at bottom
+        path(
+            stroke = SolidColor(Color.White),
+            strokeLineWidth = 1.9f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            moveTo(7.2f, 14.2f)
+            lineTo(9.8f, 16.5f)
+            lineTo(7.2f, 18.8f)
+        }
+        // 3 horizontal queue lines on the right
+        path(
+            stroke = SolidColor(Color.White),
+            strokeLineWidth = 2.0f,
+            strokeLineCap = StrokeCap.Round
+        ) {
+            moveTo(9.5f, 6.5f)
+            lineTo(20.5f, 6.5f)
+            moveTo(9.5f, 11.5f)
+            lineTo(20.5f, 11.5f)
+            moveTo(13.0f, 16.5f)
+            lineTo(20.5f, 16.5f)
+        }
+    }.build()
 }
 
 enum class LibraryFilter(val label: String) {
@@ -2119,7 +2221,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.6.0", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.6.1", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -2675,6 +2777,12 @@ private fun MainShell(
         toastInfo = if (added) str.addedToQueueMsg to true else str.alreadyInQueueMsg to false
         toastSeq++
     }
+
+    val handleAddToQueueEnd: (Song) -> Unit = { song ->
+        val added = player.addToQueueEnd(client, song)
+        toastInfo = if (added) str.menuAddedToQueueEnd to true else str.alreadyInQueueMsg to false
+        toastSeq++
+    }
     var showNowPlaying by remember { mutableStateOf(false) }
     LaunchedEffect(openNowPlayingSignal) {
         if (openNowPlayingSignal > 0 && playbackState.currentSong != null) {
@@ -2686,6 +2794,7 @@ private fun MainShell(
     var showSleepTimer by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
     var songForPlaylistDialog by remember { mutableStateOf<Song?>(null) }
+    var contextMenuSong by remember { mutableStateOf<Song?>(null) }
 
     // Home & Library Data
     val cacheOwnerKey = "${client.config.url.trim().trimEnd('/')}|${client.config.username.trim().lowercase()}"
@@ -3121,7 +3230,83 @@ private fun MainShell(
         detailSongs = starredData.songs
     }
 
+    val activeContextSong = contextMenuSong
+    if (activeContextSong != null) {
+        SongContextSheet(
+            song = activeContextSong,
+            client = client,
+            isStarred = activeContextSong.id in playbackState.starredSongIds,
+            isDownloaded = activeContextSong.id in playbackState.downloadedSongIds,
+            isDownloading = activeContextSong.id in playbackState.downloadingSongIds,
+            onPlayNext = {
+                contextMenuSong = null
+                handlePlayNext(activeContextSong)
+            },
+            onAddToPlaylist = {
+                contextMenuSong = null
+                songForPlaylistDialog = activeContextSong
+            },
+            onDownload = {
+                contextMenuSong = null
+                if (activeContextSong.id in playbackState.downloadedSongIds) {
+                    toastInfo = str.alreadyDownloadedMsg to false
+                    toastSeq++
+                } else {
+                    player.downloadSong(client, activeContextSong) { ok ->
+                        toastInfo = (if (ok) str.downloadedMsg else str.downloadFailedMsg) to ok
+                        toastSeq++
+                    }
+                }
+            },
+            onStartRadio = {
+                contextMenuSong = null
+                player.playSingleWithRadio(client, activeContextSong)
+            },
+            onAddToQueueEnd = {
+                contextMenuSong = null
+                handleAddToQueueEnd(activeContextSong)
+            },
+            onToggleFavorite = {
+                player.toggleStar(client, activeContextSong)
+            },
+            onGoToAlbum = if (activeContextSong.albumId.isNotBlank() || activeContextSong.album.isNotBlank()) {
+                {
+                    contextMenuSong = null
+                    if (activeContextSong.albumId.isNotBlank()) {
+                        openAlbum(
+                            AlbumItem(
+                                id = activeContextSong.albumId,
+                                name = activeContextSong.album.ifBlank { activeContextSong.title },
+                                artist = activeContextSong.artist,
+                                coverArtId = activeContextSong.coverArtId,
+                                songCount = 0
+                            )
+                        )
+                    } else {
+                        scope.launch {
+                            detailTitle = activeContextSong.album
+                            detailSubtitle = activeContextSong.artist
+                            detailCoverUrl = client.getCoverArtUrl(activeContextSong.coverArtId, 400)
+                            detailIsArtist = false
+                            isLoadingDetail = true
+                            detailSongs = client.searchOnline(activeContextSong.album, songCount = 20)
+                            isLoadingDetail = false
+                        }
+                    }
+                }
+            } else null,
+            onGoToArtist = if (activeContextSong.artist.isNotBlank()) {
+                {
+                    contextMenuSong = null
+                    openArtistFromSong(activeContextSong)
+                }
+            } else null,
+            onDismiss = { contextMenuSong = null }
+        )
+    }
+
     val contentBlock: @Composable (Modifier) -> Unit = { mod ->
+        CompositionLocalProvider(LocalOnSongLongPress provides { s -> contextMenuSong = s }) {
         Column(
             modifier = mod
                 .fillMaxSize()
@@ -3323,6 +3508,7 @@ private fun MainShell(
                     onNext = { player.next() }
                 )
             }
+        }
         }
     }
 
@@ -3924,6 +4110,8 @@ private fun HomeTab(
     onDismissRemoteQueue: () -> Unit = {}
 ) {
     val str = LocalStrings.current
+    val onSongLongPress = LocalOnSongLongPress.current
+    val homeHaptic = LocalHapticFeedback.current
     var selectedFilter by remember { mutableStateOf(HomeFilter.ALL) }
     val displayArtists = remember(starredData.artists, allArtists) {
         if (starredData.artists.isNotEmpty()) starredData.artists else allArtists.take(15)
@@ -4529,7 +4717,15 @@ private fun HomeTab(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
                                                         .clip(RoundedCornerShape(10.dp))
-                                                        .clickable { onPlaySong(starredData.songs, globalIdx) }
+                                                        .combinedClickable(
+                                                            onClick = { onPlaySong(starredData.songs, globalIdx) },
+                                                            onLongClick = if (onSongLongPress != null) {
+                                                                {
+                                                                    homeHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                                    onSongLongPress(song)
+                                                                }
+                                                            } else null
+                                                        )
                                                         .padding(vertical = 4.dp),
                                                     verticalAlignment = Alignment.CenterVertically
                                                 ) {
@@ -4569,10 +4765,10 @@ private fun HomeTab(
                                                         modifier = Modifier.size(36.dp)
                                                     ) {
                                                         Icon(
-                                                            Icons.Rounded.PlaylistAdd,
-                                                            contentDescription = "Add to Queue",
+                                                            PlayNextQueueIcon,
+                                                            contentDescription = "Phát tiếp theo",
                                                             tint = SpotifyTextSecondary,
-                                                            modifier = Modifier.size(22.dp)
+                                                            modifier = Modifier.size(21.dp)
                                                         )
                                                     }
                                                 }
@@ -4675,7 +4871,15 @@ private fun HomeTab(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
                                                         .clip(RoundedCornerShape(10.dp))
-                                                        .clickable { onPlayWithRadio(song) }
+                                                        .combinedClickable(
+                                                            onClick = { onPlayWithRadio(song) },
+                                                            onLongClick = if (onSongLongPress != null) {
+                                                                {
+                                                                    homeHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                                    onSongLongPress(song)
+                                                                }
+                                                            } else null
+                                                        )
                                                         .padding(vertical = 4.dp),
                                                     verticalAlignment = Alignment.CenterVertically
                                                 ) {
@@ -4715,10 +4919,10 @@ private fun HomeTab(
                                                         modifier = Modifier.size(36.dp)
                                                     ) {
                                                         Icon(
-                                                            Icons.Rounded.PlaylistAdd,
-                                                            contentDescription = "Add to Queue",
+                                                            PlayNextQueueIcon,
+                                                            contentDescription = "Phát tiếp theo",
                                                             tint = SpotifyTextSecondary,
-                                                            modifier = Modifier.size(22.dp)
+                                                            modifier = Modifier.size(21.dp)
                                                         )
                                                     }
                                                 }
@@ -4743,10 +4947,21 @@ private fun SongSquareCard(
     showQualityTag: Boolean,
     onClick: () -> Unit
 ) {
+    val onLongPress = LocalOnSongLongPress.current
+    val haptic = LocalHapticFeedback.current
     Column(
         modifier = Modifier
             .width(136.dp)
-            .clickable(onClick = onClick)
+            .clip(RoundedCornerShape(10.dp))
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = if (onLongPress != null) {
+                    {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onLongPress(song)
+                    }
+                } else null
+            )
     ) {
         Box(modifier = Modifier.size(136.dp).clip(RoundedCornerShape(8.dp))) {
             CoverArtBox(
@@ -5952,6 +6167,8 @@ private fun SongRowItem(
     onPlayNext: (() -> Unit)? = null
 ) {
     val glassMode = isLiquidGlass
+    val onLongPress = LocalOnSongLongPress.current
+    val haptic = LocalHapticFeedback.current
     val rowMod = if (glassMode) {
         Modifier
             .fillMaxWidth()
@@ -5963,13 +6180,29 @@ private fun SongRowItem(
                 baseAlpha = if (isPlayingThis) 0.78f else 0.56f,
                 borderWidth = if (isPlayingThis) 1.2.dp else 0.85.dp
             )
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = if (onLongPress != null) {
+                    {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onLongPress(song)
+                    }
+                } else null
+            )
             .padding(vertical = 8.dp, horizontal = 10.dp)
     } else {
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = if (onLongPress != null) {
+                    {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onLongPress(song)
+                    }
+                } else null
+            )
             .padding(vertical = 6.dp, horizontal = 6.dp)
     }
     Row(
@@ -6025,7 +6258,7 @@ private fun SongRowItem(
         if (onPlayNext != null) {
             IconButton(onClick = onPlayNext, modifier = Modifier.size(34.dp)) {
                 Icon(
-                    Icons.Rounded.PlaylistAdd,
+                    PlayNextQueueIcon,
                     contentDescription = "Phát tiếp theo",
                     tint = SpotifyTextSecondary,
                     modifier = Modifier.size(20.dp)
@@ -6282,6 +6515,246 @@ private fun LyricsPanel(
                                 }
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SongContextSheet(
+    song: Song,
+    client: SubsonicClient,
+    isStarred: Boolean,
+    isDownloaded: Boolean,
+    isDownloading: Boolean,
+    onPlayNext: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onDownload: () -> Unit,
+    onStartRadio: () -> Unit,
+    onAddToQueueEnd: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onGoToAlbum: (() -> Unit)?,
+    onGoToArtist: (() -> Unit)?,
+    onDismiss: () -> Unit
+) {
+    val str = LocalStrings.current
+    val glassMode = isLiquidGlass
+    val tileMod: @Composable () -> Modifier = {
+        if (glassMode) {
+            Modifier
+                .liquidGlassSurface(
+                    shape = RoundedCornerShape(14.dp),
+                    tintColor = Color(0xFF141B24),
+                    baseAlpha = 0.68f,
+                    borderWidth = 0.9.dp
+                )
+        } else {
+            Modifier
+                .clip(RoundedCornerShape(14.dp))
+                .background(SpotifySurfaceLight)
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = SpotifySurface,
+        contentColor = SpotifyTextPrimary
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp)
+                .padding(bottom = 24.dp)
+        ) {
+            // Header: Cover + Title + Artist/Duration + Favorite + Close
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CoverArtBox(
+                    url = client.getCoverArtUrl(song.coverArtId, 200),
+                    contentDescription = song.title,
+                    modifier = Modifier.size(50.dp).clip(RoundedCornerShape(8.dp))
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        song.title,
+                        color = SpotifyTextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val meta = if (song.durationSec > 0) {
+                        "${song.artist} • ${formatTime(song.durationSec * 1000L)}"
+                    } else {
+                        song.artist
+                    }
+                    Text(
+                        meta,
+                        color = SpotifyTextSecondary,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(onClick = onToggleFavorite) {
+                    Icon(
+                        if (isStarred) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = null,
+                        tint = if (isStarred) SpotifyGreen else SpotifyTextPrimary,
+                        modifier = Modifier.size(23.dp)
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = str.closeLabel,
+                        tint = SpotifyTextSecondary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+            Spacer(Modifier.height(14.dp))
+
+            // 3 Quick Action Tiles (YTM style)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                            .then(tileMod())
+                            .clickable(onClick = onPlayNext),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(PlayNextQueueIcon, contentDescription = null, tint = SpotifyTextPrimary, modifier = Modifier.size(24.dp))
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        str.menuPlayNext,
+                        color = SpotifyTextPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                            .then(tileMod())
+                            .clickable(onClick = onAddToPlaylist),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.PlaylistAdd, contentDescription = null, tint = SpotifyTextPrimary, modifier = Modifier.size(25.dp))
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        str.menuSaveToPlaylist,
+                        color = SpotifyTextPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                            .then(tileMod())
+                            .clickable(onClick = onDownload),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isDownloading) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), color = SpotifyGreen, strokeWidth = 2.dp)
+                        } else {
+                            Icon(
+                                if (isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+                                contentDescription = null,
+                                tint = if (isDownloaded) SpotifyGreen else SpotifyTextPrimary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        str.downloadLabel,
+                        color = if (isDownloaded) SpotifyGreen else SpotifyTextPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            // Vertical Action List (YTM style)
+            val actionRows = buildList<Triple<ImageVector, String, () -> Unit>> {
+                add(Triple(Icons.Rounded.Radio, str.menuStartRadio, onStartRadio))
+                add(Triple(AddToQueueBottomIcon, str.menuAddToQueue, onAddToQueueEnd))
+                add(
+                    Triple(
+                        if (isStarred) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        if (isStarred) str.menuRemoveFromLibrary else str.menuSaveToLibrary,
+                        onToggleFavorite
+                    )
+                )
+                if (onGoToAlbum != null) {
+                    add(Triple(Icons.Rounded.Album, str.menuGoToAlbum, onGoToAlbum))
+                }
+                if (onGoToArtist != null) {
+                    add(Triple(Icons.Rounded.Person, str.menuGoToArtist, onGoToArtist))
+                }
+            }
+
+            actionRows.forEach { (iconVec, label, action) ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = action)
+                        .padding(horizontal = 6.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        iconVec,
+                        contentDescription = null,
+                        tint = if (iconVec == Icons.Rounded.Favorite) SpotifyGreen else SpotifyTextPrimary,
+                        modifier = Modifier.size(23.dp)
+                    )
+                    Spacer(Modifier.width(16.dp))
+                    Text(
+                        label,
+                        color = SpotifyTextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium
+                    )
                 }
             }
         }

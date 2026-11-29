@@ -177,7 +177,16 @@ data class AppStrings(
     val crossfadeOffGapless: String,
     val resumeFromOtherDevice: String,
     val resumeBtn: String,
-    val syncQueueNowBtn: String
+    val syncQueueNowBtn: String,
+    val menuPlayNext: String,
+    val menuSaveToPlaylist: String,
+    val menuStartRadio: String,
+    val menuAddToQueue: String,
+    val menuAddedToQueueEnd: String,
+    val menuSaveToLibrary: String,
+    val menuRemoveFromLibrary: String,
+    val menuGoToAlbum: String,
+    val menuGoToArtist: String
 )
 
 val VietnameseStrings = AppStrings(
@@ -355,7 +364,16 @@ val VietnameseStrings = AppStrings(
     crossfadeOffGapless = "Tắt (Gapless)",
     resumeFromOtherDevice = "Tiếp tục nghe từ thiết bị khác",
     resumeBtn = "Tiếp tục",
-    syncQueueNowBtn = "Đồng bộ hàng chờ"
+    syncQueueNowBtn = "Đồng bộ hàng chờ",
+    menuPlayNext = "Phát tiếp theo",
+    menuSaveToPlaylist = "Lưu vào playlist",
+    menuStartRadio = "Bắt đầu phát Radio",
+    menuAddToQueue = "Thêm vào danh sách chờ",
+    menuAddedToQueueEnd = "Đã thêm vào cuối danh sách chờ",
+    menuSaveToLibrary = "Lưu vào thư viện",
+    menuRemoveFromLibrary = "Bỏ khỏi yêu thích",
+    menuGoToAlbum = "Chuyển đến đĩa nhạc",
+    menuGoToArtist = "Chuyển đến trang nghệ sĩ"
 )
 
 val EnglishStrings = AppStrings(
@@ -533,7 +551,16 @@ val EnglishStrings = AppStrings(
     crossfadeOffGapless = "Off (Gapless)",
     resumeFromOtherDevice = "Continue from another device",
     resumeBtn = "Resume",
-    syncQueueNowBtn = "Sync Play Queue"
+    syncQueueNowBtn = "Sync Play Queue",
+    menuPlayNext = "Play next",
+    menuSaveToPlaylist = "Save to playlist",
+    menuStartRadio = "Start radio",
+    menuAddToQueue = "Add to queue",
+    menuAddedToQueueEnd = "Added to end of queue",
+    menuSaveToLibrary = "Save to library",
+    menuRemoveFromLibrary = "Remove from liked",
+    menuGoToAlbum = "Go to album",
+    menuGoToArtist = "Go to artist"
 )
 
 val LocalStrings = staticCompositionLocalOf { VietnameseStrings }

@@ -1,8 +1,9 @@
-# KhoaFy v1.6.0 (All-In-One Major Update: In-App Playlists, PlayQueue Sync, Offline Tab, Crossfade & MiniPlayer Swipe)
+# KhoaFy v1.6.1 (YTM-Style Distinct Queue Icons + Long-Press Song Action Popup)
 
-## 5 tính năng mới trong v1.6.0
-1. **Quản lý Playlist ngay trong app (`Thêm vào Playlist` / `Tạo Playlist mới`)**: Bấm nút `+Playlist` ngay bên cạnh nút Thả tim trên màn hình Đang phát để thêm bài đang nghe vào playlist có sẵn hoặc tạo playlist mới trực tiếp.
-2. **Tiếp tục nghe liền mạch giữa Điện thoại ↔ Màn hình xe (`PlayQueue Sync`)**: Tự động đồng bộ hàng chờ & vị trí giây đang nghe lên máy chủ Mirasonic (`savePlayQueue.view` / `getPlayQueue.view`), hiển thị thẻ **Tiếp tục nghe từ thiết bị khác** ngay trên Trang chủ.
-3. **Tab `Đã tải` (Offline) & Tải cả Album / Playlist**: Bổ sung tab **Đã tải** trong Thư viện để nghe offline & xóa bài đã tải, kèm nút **Tải tất cả** trên mọi Album / Playlist / Daily Mix.
-4. **Tùy chọn Nối bài mượt (`Crossfade`) bật/tắt trong Cài đặt**: Chọn giữa **Tắt (Gapless mặc định)** hoặc nối bài mượt **2s / 4s / 6s / 8s**.
-5. **Vuốt ngang MiniPlayer để chuyển bài**: Vuốt sang trái để qua bài tiếp, vuốt sang phải để lùi bài ngay trên thanh MiniPlayer.
+## Nâng cấp trong v1.6.1
+- **Phân biệt rõ biểu tượng chuẩn YouTube Music**:
+  - **Phát tiếp theo**: Biểu tượng mũi tên chữ L quay lên phải bên trái + 3 vạch ngang (`PlayNextQueueIcon`).
+  - **Thêm vào danh sách chờ (cuối hàng chờ)**: Biểu tượng mũi tên chữ L quay xuống phải bên trái + 3 vạch ngang (`AddToQueueBottomIcon`).
+  - **Lưu vào Playlist**: Giữ riêng biểu tượng 3 vạch ngang có dấu `+` (`PlaylistAdd`).
+- **Popup nhấn giữ lâu vào bài hát chuẩn YTM (`SongContextSheet`)**:
+  - Nhấn giữ bất kỳ bài hát nào trên toàn bộ app (Trang chủ, Tìm kiếm, Thư viện, Mixes, Album, Playlist, Nghệ sĩ) sẽ rung nhẹ và mở bảng tùy chọn nhanh gồm 3 ô trên cùng (**Phát tiếp theo**, **Lưu vào playlist**, **Tải xuống**) cùng danh sách thao tác (**Bắt đầu phát Radio**, **Thêm vào danh sách chờ**, **Lưu vào thư viện**, **Chuyển đến đĩa nhạc**, **Chuyển đến trang nghệ sĩ**).

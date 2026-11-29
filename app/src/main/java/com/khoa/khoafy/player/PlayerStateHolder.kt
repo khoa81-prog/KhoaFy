@@ -503,6 +503,25 @@ class PlayerStateHolder(
         return true
     }
 
+    fun addToQueueEnd(client: SubsonicClient, song: Song): Boolean {
+        if (queueSongs.any { it.id == song.id }) {
+            return false
+        }
+        if (queueSongs.isEmpty() || _state.value.currentSong == null) {
+            playQueue(client, listOf(song), 0)
+            return true
+        }
+        queueSongs.add(song)
+        _state.value = _state.value.copy(queue = queueSongs.toList())
+        if (_state.value.activeDlnaDevice == null && castSession == null) {
+            scope.launch {
+                val artBytes = client.fetchCoverArtBytes(song.coverArtId)
+                controller?.addMediaItem(buildMediaItem(client, song, artBytes))
+            }
+        }
+        return true
+    }
+
     fun jumpToQueueIndex(index: Int) {
         val client = activeClient ?: return
         if (index !in queueSongs.indices) return
