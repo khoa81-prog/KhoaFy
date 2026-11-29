@@ -2888,7 +2888,7 @@ private fun MainShell(
     if (targetSongForPl != null) {
         AddToPlaylistDialog(
             song = targetSongForPl,
-            playlists = visiblePlaylists,
+            playlists = playlists.filterNot { it.id in playbackState.settings.hiddenPlaylistIds },
             client = client,
             onSelectPlaylist = { pl ->
                 songForPlaylistDialog = null
