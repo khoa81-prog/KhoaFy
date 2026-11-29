@@ -453,7 +453,7 @@ class SubsonicClient(val config: ServerConfig) {
                 .url("https://lrclib.net/api/search?q=$encoded")
                 .header("User-Agent", "KhoaFy/1.3.7 (Android)")
                 .build()
-            client.newCall(req).execute().use { resp ->
+            http.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@runCatching emptyList()
                 val raw = resp.body?.string().orEmpty()
                 if (raw.isBlank()) return@runCatching emptyList()

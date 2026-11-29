@@ -2518,7 +2518,7 @@ private fun MainShell(
                             prefs = prefs,
                             currentSongId = playbackState.currentSong?.id,
                             language = playbackState.settings.language,
-                            onShowToast = { msg, ok -> showToast(msg, ok) },
+                            onShowToast = { msg, ok -> toastInfo = msg to ok; toastSeq++ },
                             onPlaySong = { list, idx ->
                                 val picked = list.getOrNull(idx)
                                 if (picked != null) {
