@@ -659,10 +659,44 @@ class SubsonicClient(val config: ServerConfig) {
         playlistId.ifBlank { cleanName }
     }
 
+    suspend fun addSongToPlaylist(playlistId: String, songId: String): Result<Unit> = runCatching {
+        getJsonMulti(
+            "updatePlaylist.view",
+            listOf("playlistId" to playlistId, "songIdToAdd" to songId)
+        )
+        Unit
+    }
+
     suspend fun deletePlaylist(playlistId: String): Result<Unit> = runCatching {
         getJson("deletePlaylist.view", mapOf("id" to playlistId))
         Unit
     }
+
+    suspend fun savePlayQueue(songIds: List<String>, currentId: String, positionMs: Long): Boolean = runCatching {
+        if (songIds.isEmpty() || currentId.isBlank()) return@runCatching false
+        val params = mutableListOf<Pair<String, String>>()
+        songIds.take(40).forEach { id -> params.add("id" to id) }
+        params.add("current" to currentId)
+        params.add("position" to positionMs.coerceAtLeast(0L).toString())
+        getJsonMulti("savePlayQueue.view", params)
+        true
+    }.getOrDefault(false)
+
+    suspend fun getPlayQueue(): RemotePlayQueue? = runCatching {
+        val sub = getJson("getPlayQueue.view")
+        val pq = sub.optJSONObject("playQueue") ?: return@runCatching null
+        val entries = parseSongs(pq.optJSONArray("entry"))
+        if (entries.isEmpty()) return@runCatching null
+        val curId = pq.optString("current", "").ifBlank { entries.first().id }
+        val posMs = pq.optLong("position", 0L).coerceAtLeast(0L)
+        val changedBy = pq.optString("changedBy", "")
+        RemotePlayQueue(
+            currentId = curId,
+            positionMs = posMs,
+            songs = entries,
+            changedBy = changedBy
+        )
+    }.getOrNull()
 
     private fun parseSongs(arr: JSONArray?): List<Song> {
         if (arr == null) return emptyList()

@@ -164,7 +164,20 @@ data class AppStrings(
     val playSongRadioBtn: String,
     val radioTracksHeader: String,
     val addedFavoriteArtistMsg: String,
-    val removedFavoriteArtistMsg: String
+    val removedFavoriteArtistMsg: String,
+    val libDownloaded: String,
+    val noDownloadedSongsYet: String,
+    val addToPlaylistTitle: String,
+    val createNewPlaylistBtn: String,
+    val newPlaylistNameHint: String,
+    val addedToPlaylistMsg: String,
+    val downloadAllBtn: String,
+    val crossfadeTitle: String,
+    val crossfadeSubtitle: String,
+    val crossfadeOffGapless: String,
+    val resumeFromOtherDevice: String,
+    val resumeBtn: String,
+    val syncQueueNowBtn: String
 )
 
 val VietnameseStrings = AppStrings(
@@ -329,7 +342,20 @@ val VietnameseStrings = AppStrings(
     playSongRadioBtn = "Phát Radio bài hát",
     radioTracksHeader = "DANH SÁCH RADIO TƯƠNG TỰ",
     addedFavoriteArtistMsg = "Đã thêm vào Nghệ sĩ yêu thích",
-    removedFavoriteArtistMsg = "Đã bỏ khỏi Nghệ sĩ yêu thích"
+    removedFavoriteArtistMsg = "Đã bỏ khỏi Nghệ sĩ yêu thích",
+    libDownloaded = "Đã tải",
+    noDownloadedSongsYet = "Chưa có bài hát nào được tải về máy.",
+    addToPlaylistTitle = "Thêm vào Playlist",
+    createNewPlaylistBtn = "Tạo Playlist mới",
+    newPlaylistNameHint = "Nhập tên playlist mới...",
+    addedToPlaylistMsg = "Đã thêm vào playlist",
+    downloadAllBtn = "Tải tất cả",
+    crossfadeTitle = "Nối bài mượt (Crossfade)",
+    crossfadeSubtitle = "Nhỏ dần bài cũ & vào êm bài mới (Tắt = Gapless mặc định)",
+    crossfadeOffGapless = "Tắt (Gapless)",
+    resumeFromOtherDevice = "Tiếp tục nghe từ thiết bị khác",
+    resumeBtn = "Tiếp tục",
+    syncQueueNowBtn = "Đồng bộ hàng chờ"
 )
 
 val EnglishStrings = AppStrings(
@@ -494,7 +520,20 @@ val EnglishStrings = AppStrings(
     playSongRadioBtn = "Play Song Radio",
     radioTracksHeader = "SIMILAR RADIO TRACKS",
     addedFavoriteArtistMsg = "Added to Favorite Artists",
-    removedFavoriteArtistMsg = "Removed from Favorite Artists"
+    removedFavoriteArtistMsg = "Removed from Favorite Artists",
+    libDownloaded = "Downloaded",
+    noDownloadedSongsYet = "No downloaded songs on this device yet.",
+    addToPlaylistTitle = "Add to Playlist",
+    createNewPlaylistBtn = "Create New Playlist",
+    newPlaylistNameHint = "Enter new playlist name...",
+    addedToPlaylistMsg = "Added to playlist",
+    downloadAllBtn = "Download all",
+    crossfadeTitle = "Smooth Crossfade",
+    crossfadeSubtitle = "Fade out & blend into next track (Off = Gapless default)",
+    crossfadeOffGapless = "Off (Gapless)",
+    resumeFromOtherDevice = "Continue from another device",
+    resumeBtn = "Resume",
+    syncQueueNowBtn = "Sync Play Queue"
 )
 
 val LocalStrings = staticCompositionLocalOf { VietnameseStrings }

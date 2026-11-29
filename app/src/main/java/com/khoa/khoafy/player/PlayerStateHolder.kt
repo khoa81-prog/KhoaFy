@@ -48,7 +48,9 @@ data class PlaybackUiState(
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val starredSongIds: Set<String> = emptySet(),
     val downloadedSongIds: Set<String> = emptySet(),
+    val downloadedSongs: List<Song> = emptyList(),
     val downloadingSongIds: Set<String> = emptySet(),
+    val remotePlayQueue: RemotePlayQueue? = null,
     val recentlyPlayedLocal: List<Song> = emptyList(),
     val settings: AppSettings = AppSettings(),
     val sleepTimerRemainingSec: Int = 0, // 0 = off, -1 = end of current track
@@ -73,6 +75,9 @@ class PlayerStateHolder(
     private val dlnaManager = DlnaManager(context)
     private var dlnaWasPlaying = false
     private var dlnaAutoAdvanceLock = false
+    private var lastQueueSyncMs = 0L
+    private var lastCrossfadeTrackId: String? = null
+    private var crossfadeTriggeredTrackId: String? = null
 
     private var castContext: CastContext? = null
     private var castSession: CastSession? = null
@@ -87,7 +92,8 @@ class PlayerStateHolder(
         PlaybackUiState(
             recentlyPlayedLocal = prefs.loadRecentlyPlayed(),
             settings = prefs.loadSettings(),
-            downloadedSongIds = prefs.loadDownloadedSongIds()
+            downloadedSongIds = prefs.loadDownloadedSongIds(),
+            downloadedSongs = prefs.loadDownloadedSongs()
         )
     )
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
@@ -195,14 +201,52 @@ class PlayerStateHolder(
                     if (c != null && c.playbackState != Player.STATE_IDLE) {
                         val dur = c.duration.takeIf { it > 0 }
                             ?: ((_state.value.currentSong?.durationSec ?: 0) * 1000L)
+                        val pos = c.currentPosition.coerceAtLeast(0L)
+                        val playing = c.isPlaying
                         _state.value = _state.value.copy(
-                            isPlaying = c.isPlaying,
+                            isPlaying = playing,
                             isBuffering = c.playbackState == Player.STATE_BUFFERING,
-                            positionMs = c.currentPosition.coerceAtLeast(0L),
+                            positionMs = pos,
                             durationMs = dur.coerceAtLeast(0L)
                         )
+
+                        // Smooth Crossfade (Fade-Out at track end + Fade-In at track start) when enabled
+                        val cfSec = _state.value.settings.crossfadeSeconds
+                        val curTrackId = _state.value.currentSong?.id
+                        if (cfSec > 0 && playing && dur > (cfSec * 1000L + 4000L) && _state.value.repeatMode != Player.REPEAT_MODE_ONE) {
+                            val cfMs = cfSec * 1000L
+                            val remaining = dur - pos
+                            val hasNextTrack = c.hasNextMediaItem() || (_state.value.currentIndex + 1 < _state.value.queue.size)
+                            if (curTrackId != lastCrossfadeTrackId) {
+                                lastCrossfadeTrackId = curTrackId
+                                crossfadeTriggeredTrackId = null
+                            }
+                            if (hasNextTrack && remaining in 1L..cfMs) {
+                                val frac = (remaining.toFloat() / cfMs.toFloat()).coerceIn(0.05f, 1f)
+                                c.volume = frac
+                                if (remaining <= 450L && crossfadeTriggeredTrackId != curTrackId) {
+                                    crossfadeTriggeredTrackId = curTrackId
+                                    c.seekToNextMediaItem()
+                                }
+                            } else if (pos < cfMs.coerceAtMost(2500L)) {
+                                val fadeInMs = cfMs.coerceAtMost(2500L).toFloat()
+                                val frac = (0.18f + 0.82f * (pos.toFloat() / fadeInMs)).coerceIn(0.18f, 1f)
+                                c.volume = frac
+                            } else if (c.volume < 0.99f) {
+                                c.volume = 1f
+                            }
+                        } else if (c.volume < 0.99f) {
+                            c.volume = 1f
+                        }
+
+                        // Periodic PlayQueue Sync to server (every 15s while playing)
+                        val nowMs = System.currentTimeMillis()
+                        if (playing && nowMs - lastQueueSyncMs > 15_000L && curTrackId != null) {
+                            lastQueueSyncMs = nowMs
+                            syncPlayQueueToServer()
+                        }
                     }
-                    delay(450)
+                    delay(if (_state.value.settings.crossfadeSeconds > 0) 200 else 450)
                 }
             }
         }
@@ -327,9 +371,11 @@ class PlayerStateHolder(
             val ok = AudioCacheManager.downloadFullTrack(context, url, key)
             if (ok) {
                 prefs.markSongDownloaded(song.id)
+                prefs.saveDownloadedSong(song)
                 _state.value = _state.value.copy(
                     downloadingSongIds = _state.value.downloadingSongIds - song.id,
-                    downloadedSongIds = _state.value.downloadedSongIds + song.id
+                    downloadedSongIds = _state.value.downloadedSongIds + song.id,
+                    downloadedSongs = prefs.loadDownloadedSongs()
                 )
             } else {
                 _state.value = _state.value.copy(
@@ -340,9 +386,83 @@ class PlayerStateHolder(
         }
     }
 
+    fun downloadSongsBatch(client: SubsonicClient, songs: List<Song>, onDone: (Int, Int) -> Unit = { _, _ -> }) {
+        val toDownload = songs.filterNot { it.id in _state.value.downloadedSongIds || it.id in _state.value.downloadingSongIds }
+        if (toDownload.isEmpty()) {
+            onDone(0, 0)
+            return
+        }
+        scope.launch {
+            var successCount = 0
+            val bitrate = _state.value.settings.maxBitRateKbps
+            for (s in toDownload) {
+                _state.value = _state.value.copy(downloadingSongIds = _state.value.downloadingSongIds + s.id)
+                val url = client.getStreamUrl(s.id, bitrate)
+                val key = AudioCacheManager.cacheKey(s.id, bitrate)
+                val ok = AudioCacheManager.downloadFullTrack(context, url, key)
+                if (ok) {
+                    successCount++
+                    prefs.markSongDownloaded(s.id)
+                    prefs.saveDownloadedSong(s)
+                    _state.value = _state.value.copy(
+                        downloadingSongIds = _state.value.downloadingSongIds - s.id,
+                        downloadedSongIds = _state.value.downloadedSongIds + s.id,
+                        downloadedSongs = prefs.loadDownloadedSongs()
+                    )
+                } else {
+                    _state.value = _state.value.copy(downloadingSongIds = _state.value.downloadingSongIds - s.id)
+                }
+            }
+            onDone(successCount, toDownload.size)
+        }
+    }
+
+    fun removeDownloadedSong(songId: String) {
+        prefs.removeDownloadedSong(songId)
+        _state.value = _state.value.copy(
+            downloadedSongIds = prefs.loadDownloadedSongIds(),
+            downloadedSongs = prefs.loadDownloadedSongs()
+        )
+    }
+
     fun clearDownloadedFlags() {
         prefs.clearDownloadedSongIds()
-        _state.value = _state.value.copy(downloadedSongIds = emptySet())
+        _state.value = _state.value.copy(downloadedSongIds = emptySet(), downloadedSongs = emptyList())
+    }
+
+    fun syncPlayQueueToServer() {
+        val client = activeClient ?: return
+        val st = _state.value
+        val cur = st.currentSong ?: return
+        if (st.queue.isEmpty()) return
+        val ids = st.queue.map { it.id }
+        val pos = st.positionMs.coerceAtLeast(0L)
+        scope.launch {
+            client.savePlayQueue(ids, cur.id, pos)
+        }
+    }
+
+    fun fetchRemotePlayQueue(client: SubsonicClient) {
+        scope.launch {
+            val remote = client.getPlayQueue()
+            if (remote != null && remote.songs.isNotEmpty()) {
+                val curPlayingId = _state.value.currentSong?.id
+                if (curPlayingId == null || curPlayingId != remote.currentId) {
+                    _state.value = _state.value.copy(remotePlayQueue = remote)
+                }
+            }
+        }
+    }
+
+    fun resumeRemotePlayQueue(client: SubsonicClient) {
+        val remote = _state.value.remotePlayQueue ?: return
+        val startIdx = remote.songs.indexOfFirst { it.id == remote.currentId }.coerceAtLeast(0)
+        _state.value = _state.value.copy(remotePlayQueue = null)
+        playQueue(client, remote.songs, startIdx, remote.positionMs)
+    }
+
+    fun dismissRemotePlayQueue() {
+        _state.value = _state.value.copy(remotePlayQueue = null)
     }
 
     fun toggleShuffle() {

@@ -106,6 +106,7 @@ enum class HomeFilter(val label: String) {
 enum class LibraryFilter(val label: String) {
     PLAYLISTS("Playlist"),
     LIKED("Đã thích"),
+    DOWNLOADED("Đã tải"),
     ARTISTS("Nghệ sĩ"),
     ALBUMS("Album")
 }
@@ -1819,6 +1820,57 @@ fun SettingsScreen(
                         )
                     }
                     HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(str.crossfadeTitle, color = SpotifyTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                        Text(str.crossfadeSubtitle, color = SpotifyTextSecondary, fontSize = 12.sp)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val cfOpts = listOf(0 to str.crossfadeOffGapless, 2 to "2s", 4 to "4s", 6 to "6s", 8 to "8s")
+                            items(cfOpts) { (sec, lbl) ->
+                                val sel = state.settings.crossfadeSeconds == sec
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (sel) SpotifyGreen else SpotifySurfaceLight)
+                                        .clickable {
+                                            player.updateSettings(state.settings.copy(crossfadeSeconds = sec))
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                                ) {
+                                    Text(
+                                        lbl,
+                                        color = if (sel) Color.Black else SpotifyTextPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                player.syncPlayQueueToServer()
+                                player.fetchRemotePlayQueue(client)
+                            }
+                            .padding(vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.Sync, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(str.syncQueueNowBtn, color = SpotifyTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                            Text(str.resumeFromOtherDevice, color = SpotifyTextSecondary, fontSize = 12.sp)
+                        }
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = SpotifyTextSecondary)
+                    }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -2067,7 +2119,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.5.1", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.6.0", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -2633,6 +2685,7 @@ private fun MainShell(
     var showSpeakerPicker by remember { mutableStateOf(false) }
     var showSleepTimer by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
+    var songForPlaylistDialog by remember { mutableStateOf<Song?>(null) }
 
     // Home & Library Data
     val cacheOwnerKey = "${client.config.url.trim().trimEnd('/')}|${client.config.username.trim().lowercase()}"
@@ -2700,6 +2753,7 @@ private fun MainShell(
             player.updateStarredIds(resolvedStarred.songs.map { it.id }.toSet())
             allArtists = resolvedArtists
             isRefreshing = false
+            player.fetchRemotePlayQueue(client)
 
             withContext(Dispatchers.IO) {
                 prefs.saveHomeCache(
@@ -2830,6 +2884,44 @@ private fun MainShell(
         )
     }
 
+    val targetSongForPl = songForPlaylistDialog
+    if (targetSongForPl != null) {
+        AddToPlaylistDialog(
+            song = targetSongForPl,
+            playlists = visiblePlaylists,
+            client = client,
+            onSelectPlaylist = { pl ->
+                songForPlaylistDialog = null
+                scope.launch {
+                    val res = client.addSongToPlaylist(pl.id, targetSongForPl.id)
+                    if (res.isSuccess) {
+                        toastInfo = "${str.addedToPlaylistMsg}: ${pl.name}" to true
+                        toastSeq++
+                        loadAllData()
+                    } else {
+                        toastInfo = "Lỗi thêm vào playlist" to false
+                        toastSeq++
+                    }
+                }
+            },
+            onCreatePlaylist = { newName ->
+                songForPlaylistDialog = null
+                scope.launch {
+                    val res = client.createPlaylistWithSongs(newName, listOf(targetSongForPl.id))
+                    if (res.isSuccess) {
+                        toastInfo = "${str.addedToPlaylistMsg}: $newName" to true
+                        toastSeq++
+                        loadAllData()
+                    } else {
+                        toastInfo = "Lỗi tạo playlist mới" to false
+                        toastSeq++
+                    }
+                }
+            },
+            onDismiss = { songForPlaylistDialog = null }
+        )
+    }
+
     if (showQueue) {
         QueueDialog(
             client = client,
@@ -2867,6 +2959,7 @@ private fun MainShell(
             onOpenQueue = { showQueue = true },
             onOpenSleepTimer = { showSleepTimer = true },
             onPlayNext = handlePlayNext,
+            onAddToPlaylist = { s -> songForPlaylistDialog = s },
             onOpenArtist = { s ->
                 val artistName = s.artist.trim()
                 if (artistName.isNotBlank()) {
@@ -3094,7 +3187,21 @@ private fun MainShell(
                         currentSongId = playbackState.currentSong?.id,
                         onBack = { detailTitle = null },
                         onPlaySong = { idx -> player.playQueue(client, detailSongs, idx) },
-                        onPlayNext = handlePlayNext
+                        onPlayNext = handlePlayNext,
+                        onDownloadAll = {
+                            if (detailSongs.isNotEmpty()) {
+                                toastInfo = "${str.downloadAllBtn} (${detailSongs.size})..." to true
+                                toastSeq++
+                                player.downloadSongsBatch(client, detailSongs) { okCnt, tot ->
+                                    toastInfo = if (tot == 0) {
+                                        str.alreadyDownloadedMsg to false
+                                    } else {
+                                        "Đã tải xong $okCnt/$tot bài" to (okCnt > 0)
+                                    }
+                                    toastSeq++
+                                }
+                            }
+                        }
                     )
                 } else {
                     when (currentTab) {
@@ -3107,6 +3214,8 @@ private fun MainShell(
                             newestAlbums = newestAlbums,
                             playlists = visiblePlaylists,
                             starredData = starredData,
+                            downloadedSongs = playbackState.downloadedSongs,
+                            onRemoveDownloaded = { sid -> player.removeDownloadedSong(sid) },
                             allArtists = allArtists,
                             randomSongs = randomSongs,
                             isRefreshing = isRefreshing,
@@ -3125,7 +3234,10 @@ private fun MainShell(
                             onOpenPlaylist = openPlaylist,
                             onOpenArtist = openArtist,
                             onOpenLikedSongs = openLikedSongs,
-                            onOpenDailyMix = openDailyMix
+                            onOpenDailyMix = openDailyMix,
+                            remotePlayQueue = playbackState.remotePlayQueue,
+                            onResumeRemoteQueue = { player.resumeRemotePlayQueue(client) },
+                            onDismissRemoteQueue = { player.dismissRemotePlayQueue() }
                         )
                         NavTab.SEARCH -> SearchTab(
                             client = client,
@@ -3626,6 +3738,7 @@ private fun libraryFilterLabel(f: LibraryFilter): String {
     return when (f) {
         LibraryFilter.PLAYLISTS -> str.libPlaylists
         LibraryFilter.LIKED -> str.libLiked
+        LibraryFilter.DOWNLOADED -> str.libDownloaded
         LibraryFilter.ARTISTS -> str.libArtists
         LibraryFilter.ALBUMS -> str.libAlbums
     }
@@ -3787,6 +3900,8 @@ private fun HomeTab(
     newestAlbums: List<AlbumItem>,
     playlists: List<PlaylistItem>,
     starredData: StarredData,
+    downloadedSongs: List<Song> = emptyList(),
+    onRemoveDownloaded: (String) -> Unit = {},
     allArtists: List<ArtistItem>,
     randomSongs: List<Song>,
     isRefreshing: Boolean,
@@ -3805,7 +3920,10 @@ private fun HomeTab(
     onOpenPlaylist: (PlaylistItem) -> Unit,
     onOpenArtist: (ArtistItem) -> Unit,
     onOpenLikedSongs: () -> Unit,
-    onOpenDailyMix: (DailyMixItem) -> Unit
+    onOpenDailyMix: (DailyMixItem) -> Unit,
+    remotePlayQueue: RemotePlayQueue? = null,
+    onResumeRemoteQueue: () -> Unit = {},
+    onDismissRemoteQueue: () -> Unit = {}
 ) {
     val str = LocalStrings.current
     var selectedFilter by remember { mutableStateOf(HomeFilter.ALL) }
@@ -3930,6 +4048,82 @@ private fun HomeTab(
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp
                         )
+                    }
+                }
+            }
+        }
+
+        if (remotePlayQueue != null) {
+            val rSong = remotePlayQueue.songs.firstOrNull { it.id == remotePlayQueue.currentId } ?: remotePlayQueue.songs.firstOrNull()
+            if (rSong != null) {
+                item(key = "sec_remote_resume") {
+                    val resumeMod = if (glassMode) {
+                        Modifier
+                            .fillMaxWidth()
+                            .liquidGlassSurface(
+                                shape = RoundedCornerShape(18.dp),
+                                tintColor = Color(0xFF101C22),
+                                tintWeight = 0.24f,
+                                accentGlow = SpotifyGreen,
+                                baseAlpha = 0.72f,
+                                borderWidth = 1.dp
+                            )
+                    } else {
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(SpotifySurface)
+                            .border(1.dp, SpotifyGreen.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                    }
+                    Row(
+                        modifier = resumeMod
+                            .clickable { onResumeRemoteQueue() }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CoverArtBox(
+                            url = client.getCoverArtUrl(rSong.coverArtId, 200),
+                            contentDescription = rSong.title,
+                            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp))
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                str.resumeFromOtherDevice,
+                                color = SpotifyGreen,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                            Text(
+                                rSong.title,
+                                color = SpotifyTextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                "${rSong.artist} • ${formatTime(remotePlayQueue.positionMs)}",
+                                color = SpotifyTextSecondary,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(SpotifyGreen)
+                                .clickable { onResumeRemoteQueue() }
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Text(str.resumeBtn, color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                        IconButton(onClick = onDismissRemoteQueue, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.Rounded.Close, contentDescription = str.closeLabel, tint = SpotifyTextSecondary, modifier = Modifier.size(18.dp))
+                        }
                     }
                 }
             }
@@ -5224,6 +5418,62 @@ private fun LibraryTab(
                     }
                 }
             }
+            LibraryFilter.DOWNLOADED -> {
+                if (downloadedSongs.isEmpty()) {
+                    item {
+                        Text(
+                            str.noDownloadedSongsYet,
+                            color = SpotifyTextSecondary,
+                            fontSize = 14.sp
+                        )
+                    }
+                } else {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "${str.libDownloaded} • ${str.songsCount(downloadedSongs.size)}",
+                                color = SpotifyTextSecondary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            TextButton(onClick = { onPlaySong(downloadedSongs, 0) }) {
+                                Text(str.playAll, color = SpotifyGreen, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            }
+                        }
+                    }
+                    itemsIndexed(downloadedSongs, key = { _, s -> "dl_${s.id}" }) { idx, song ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                SongRowItem(
+                                    song = song,
+                                    coverUrl = client.getCoverArtUrl(song.coverArtId, 200),
+                                    isPlayingThis = song.id == currentSongId,
+                                    onClick = { onPlaySong(downloadedSongs, idx) },
+                                    onPlayNext = { onPlayNext(song) }
+                                )
+                            }
+                            IconButton(
+                                onClick = { onRemoveDownloaded(song.id) },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.DeleteOutline,
+                                    contentDescription = str.deleteLabel,
+                                    tint = SpotifyTextSecondary,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             LibraryFilter.ARTISTS -> {
                 val starredIds = starredData.artists.map { it.id }.toSet()
                 val starredNames = starredData.artists.map { it.name.lowercase() }.toSet()
@@ -5302,7 +5552,8 @@ private fun SongListDetailScreen(
     currentSongId: String?,
     onBack: () -> Unit,
     onPlaySong: (Int) -> Unit,
-    onPlayNext: (Song) -> Unit
+    onPlayNext: (Song) -> Unit,
+    onDownloadAll: (() -> Unit)? = null
 ) {
     val str = LocalStrings.current
     val glassMode = isLiquidGlass
@@ -5352,6 +5603,16 @@ private fun SongListDetailScreen(
                         }
                     }
                     if (songs.isNotEmpty()) {
+                        if (onDownloadAll != null) {
+                            IconButton(
+                                onClick = onDownloadAll,
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .liquidGlassSurface(shape = CircleShape, tintColor = Color(0xFF10161E), baseAlpha = 0.60f, borderWidth = 0.9.dp)
+                            ) {
+                                Icon(Icons.Rounded.Download, contentDescription = str.downloadAllBtn, tint = SpotifyGreen, modifier = Modifier.size(20.dp))
+                            }
+                        }
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(22.dp))
@@ -5425,7 +5686,19 @@ private fun SongListDetailScreen(
                                 }
                             }
                             if (songs.isNotEmpty()) {
-                                Spacer(Modifier.width(12.dp))
+                                if (onDownloadAll != null) {
+                                    Spacer(Modifier.width(8.dp))
+                                    IconButton(
+                                        onClick = onDownloadAll,
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(CircleShape)
+                                            .background(pal.surfaceLight)
+                                    ) {
+                                        Icon(Icons.Rounded.Download, contentDescription = str.downloadAllBtn, tint = SpotifyGreen, modifier = Modifier.size(22.dp))
+                                    }
+                                }
+                                Spacer(Modifier.width(10.dp))
                                 Box(
                                     modifier = Modifier
                                         .size(54.dp)
@@ -5462,6 +5735,11 @@ private fun SongListDetailScreen(
                     },
                     actions = {
                         if (songs.isNotEmpty()) {
+                            if (onDownloadAll != null) {
+                                IconButton(onClick = onDownloadAll) {
+                                    Icon(Icons.Rounded.Download, contentDescription = str.downloadAllBtn, tint = SpotifyGreen)
+                                }
+                            }
                             TextButton(onClick = { onPlaySong(0) }) {
                                 Text(str.playAll, color = SpotifyGreen, fontWeight = FontWeight.Bold)
                             }
@@ -5773,6 +6051,7 @@ private fun MiniPlayerBar(
     val glassMode = isLiquidGlass
     val m3Mode = isMaterialYou
     val pal = LocalKhoaFyPalette.current
+    var swipeOffsetX by remember { mutableStateOf(0f) }
     val miniModifier = when {
         glassMode -> Modifier
             .fillMaxWidth()
@@ -5797,7 +6076,27 @@ private fun MiniPlayerBar(
             .clickable(onClick = onClick)
     }
 
-    Column(modifier = miniModifier) {
+    Column(
+        modifier = miniModifier
+            .graphicsLayer { translationX = swipeOffsetX * 0.35f }
+            .pointerInput(song.id) {
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        if (swipeOffsetX < -90f) {
+                            onNext()
+                        } else if (swipeOffsetX > 90f) {
+                            onPrevious()
+                        }
+                        swipeOffsetX = 0f
+                    },
+                    onDragCancel = { swipeOffsetX = 0f },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        swipeOffsetX = (swipeOffsetX + dragAmount).coerceIn(-180f, 180f)
+                    }
+                )
+            }
+    ) {
         if (m3Mode) {
             LinearProgressIndicator(
                 progress = { progress },
@@ -5987,6 +6286,113 @@ private fun LyricsPanel(
             }
         }
     }
+}
+
+@Composable
+private fun AddToPlaylistDialog(
+    song: Song,
+    playlists: List<PlaylistItem>,
+    client: SubsonicClient,
+    onSelectPlaylist: (PlaylistItem) -> Unit,
+    onCreatePlaylist: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val str = LocalStrings.current
+    var newPlName by remember { mutableStateOf("") }
+    var showCreateBox by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SpotifySurface,
+        titleContentColor = SpotifyTextPrimary,
+        textContentColor = SpotifyTextPrimary,
+        title = {
+            Column {
+                Text(str.addToPlaylistTitle, style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "${song.title} • ${song.artist}",
+                    color = SpotifyTextSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (showCreateBox) {
+                    OutlinedTextField(
+                        value = newPlName,
+                        onValueChange = { newPlName = it },
+                        placeholder = { Text(str.newPlaylistNameHint) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Button(
+                        onClick = {
+                            val clean = newPlName.trim()
+                            if (clean.isNotEmpty()) onCreatePlaylist(clean)
+                        },
+                        enabled = newPlName.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen),
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(str.createNewPlaylistBtn, color = Color.Black, fontWeight = FontWeight.Bold)
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = { showCreateBox = true },
+                        border = BorderStroke(1.dp, SpotifyGreen),
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(str.createNewPlaylistBtn, color = SpotifyGreen, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                if (playlists.isNotEmpty()) {
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 280.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(playlists, key = { it.id }) { pl ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(SpotifySurfaceLight)
+                                    .clickable { onSelectPlaylist(pl) }
+                                    .padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                CoverArtBox(
+                                    url = client.getCoverArtUrl(pl.coverArtId, 160),
+                                    contentDescription = pl.name,
+                                    modifier = Modifier.size(42.dp).clip(RoundedCornerShape(6.dp)),
+                                    fallbackIcon = Icons.Rounded.QueueMusic
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(pl.name, color = SpotifyTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(str.songsCount(pl.songCount), color = SpotifyTextSecondary, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(str.closeLabel, color = SpotifyTextSecondary)
+            }
+        }
+    )
 }
 
 @Composable
@@ -6427,6 +6833,7 @@ private fun NowPlayingScreen(
     onOpenQueue: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onPlayNext: (Song) -> Unit,
+    onAddToPlaylist: (Song) -> Unit = {},
     onOpenArtist: (Song) -> Unit,
     onShowToast: (String, Boolean) -> Unit,
     onDismiss: () -> Unit
@@ -6754,6 +7161,14 @@ private fun NowPlayingScreen(
                                         modifier = Modifier.clickable { onOpenArtist(song) }
                                     )
                                 }
+                                IconButton(onClick = { onAddToPlaylist(song) }) {
+                                    Icon(
+                                        Icons.Rounded.PlaylistAdd,
+                                        contentDescription = str.addToPlaylistTitle,
+                                        tint = SpotifyTextPrimary,
+                                        modifier = Modifier.size(25.dp)
+                                    )
+                                }
                                 IconButton(onClick = { player.toggleStar(client, song) }) {
                                     Icon(
                                         if (isStarred) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -7003,6 +7418,14 @@ private fun NowPlayingScreen(
                                         .clickable { onOpenArtist(song) }
                                         .padding(vertical = 2.dp)
                                         .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1600, velocity = 34.dp)
+                                )
+                            }
+                            IconButton(onClick = { onAddToPlaylist(song) }) {
+                                Icon(
+                                    Icons.Rounded.PlaylistAdd,
+                                    contentDescription = str.addToPlaylistTitle,
+                                    tint = SpotifyTextPrimary,
+                                    modifier = Modifier.size(27.dp)
                                 )
                             }
                             IconButton(onClick = { player.toggleStar(client, song) }) {

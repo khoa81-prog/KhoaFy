@@ -52,7 +52,15 @@ data class AppSettings(
     val themeId: String = "cover_art",
     val liquidGlass: Boolean = false,
     val uiStyle: String = "material_you", // "classic", "liquid_glass", "material_you"
-    val waveformSeekBar: Boolean = false
+    val waveformSeekBar: Boolean = false,
+    val crossfadeSeconds: Int = 0 // 0 = Off (Gapless only), 2, 4, 6, 8
+)
+
+data class RemotePlayQueue(
+    val currentId: String,
+    val positionMs: Long,
+    val songs: List<Song>,
+    val changedBy: String = ""
 )
 
 data class HomeCacheSnapshot(

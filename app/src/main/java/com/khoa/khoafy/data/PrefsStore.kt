@@ -55,6 +55,7 @@ class PrefsStore(context: Context) {
             .putBoolean("liquid_glass_ui", settings.uiStyle == "liquid_glass")
             .putString("ui_style", settings.uiStyle)
             .putBoolean("waveform_seek_bar", settings.waveformSeekBar)
+            .putInt("crossfade_seconds", settings.crossfadeSeconds)
             .apply()
     }
 
@@ -87,7 +88,8 @@ class PrefsStore(context: Context) {
             themeId = prefs.getString("theme_id", "cover_art") ?: "cover_art",
             liquidGlass = (prefs.getString("ui_style", null) ?: if (prefs.getBoolean("liquid_glass_ui", false)) "liquid_glass" else "material_you") == "liquid_glass",
             uiStyle = prefs.getString("ui_style", null) ?: if (prefs.getBoolean("liquid_glass_ui", false)) "liquid_glass" else "material_you",
-            waveformSeekBar = prefs.getBoolean("waveform_seek_bar", false)
+            waveformSeekBar = prefs.getBoolean("waveform_seek_bar", false),
+            crossfadeSeconds = prefs.getInt("crossfade_seconds", 0).coerceIn(0, 10)
         )
     }
 
@@ -165,8 +167,34 @@ class PrefsStore(context: Context) {
         prefs.edit().putStringSet("downloaded_song_ids", updated).apply()
     }
 
+    fun loadDownloadedSongs(): List<Song> {
+        val raw = prefs.getString("downloaded_songs_json", null) ?: return emptyList()
+        return runCatching { decodeSongs(JSONArray(raw)) }.getOrDefault(emptyList())
+    }
+
+    fun saveDownloadedSong(song: Song) {
+        val list = loadDownloadedSongs().toMutableList()
+        list.removeAll { it.id == song.id }
+        list.add(0, song)
+        prefs.edit()
+            .putString("downloaded_songs_json", encodeSongs(list).toString())
+            .apply()
+    }
+
+    fun removeDownloadedSong(songId: String) {
+        val updatedIds = loadDownloadedSongIds().toMutableSet().apply { remove(songId) }
+        val updatedList = loadDownloadedSongs().filterNot { it.id == songId }
+        prefs.edit()
+            .putStringSet("downloaded_song_ids", updatedIds)
+            .putString("downloaded_songs_json", encodeSongs(updatedList).toString())
+            .apply()
+    }
+
     fun clearDownloadedSongIds() {
-        prefs.edit().remove("downloaded_song_ids").apply()
+        prefs.edit()
+            .remove("downloaded_song_ids")
+            .remove("downloaded_songs_json")
+            .apply()
     }
 
     // --- Instant 0ms Home Layout & Data Cache ---
