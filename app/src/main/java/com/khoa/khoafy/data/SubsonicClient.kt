@@ -39,6 +39,12 @@ class SubsonicClient(val config: ServerConfig) {
     @Volatile
     private var hddLibraryCache: Pair<Long, HddLibraryData>? = null
 
+    private val lrcLibCache = LruCache<String, List<LyricLine>>(128)
+
+    fun clearLyricsCache() {
+        lrcLibCache.evictAll()
+    }
+
     fun clearArtCache() {
         artCache.evictAll()
         artistSongsCache.clear()
@@ -778,7 +784,7 @@ class SubsonicClient(val config: ServerConfig) {
         finalList
     }.getOrDefault(emptyList())
 
-    suspend fun getLyrics(song: Song): List<LyricLine> {
+    suspend fun getLyrics(song: Song, useLrcLib: Boolean = true): List<LyricLine> {
         val openLyrics: List<LyricLine> = runCatching {
             val sub = getJson("getLyricsBySongId.view", mapOf("id" to song.id))
             val list = sub.optJSONObject("lyricsList")?.optJSONArray("structuredLyrics")
@@ -801,16 +807,133 @@ class SubsonicClient(val config: ServerConfig) {
             emptyList<LyricLine>()
         }.getOrDefault(emptyList())
 
-        if (openLyrics.isNotEmpty()) return openLyrics
+        val serverLyrics = if (openLyrics.isNotEmpty()) {
+            openLyrics
+        } else {
+            runCatching {
+                val sub = getJson(
+                    "getLyrics.view",
+                    mapOf("artist" to song.artist, "title" to song.title)
+                )
+                val raw = sub.optJSONObject("lyrics")?.optString("value", "") ?: ""
+                parsePlainOrLrcLyrics(raw)
+            }.getOrDefault(emptyList())
+        }
 
-        return runCatching {
-            val sub = getJson(
-                "getLyrics.view",
-                mapOf("artist" to song.artist, "title" to song.title)
-            )
-            val raw = sub.optJSONObject("lyrics")?.optString("value", "") ?: ""
-            parsePlainOrLrcLyrics(raw)
-        }.getOrDefault(emptyList())
+        // If server already provides time-synced lyrics, use them immediately
+        val serverHasSynced = serverLyrics.any { it.timeMs != null }
+        if (serverHasSynced || !useLrcLib) {
+            return serverLyrics
+        }
+
+        // Fallback to LRCLIB for synced lyrics (or plain lyrics if server had none)
+        val lrcLines = fetchLyricsFromLrcLib(song)
+        val lrcHasSynced = lrcLines.any { it.timeMs != null }
+        return when {
+            lrcHasSynced -> lrcLines
+            serverLyrics.isNotEmpty() -> serverLyrics
+            else -> lrcLines
+        }
+    }
+
+    private fun cleanLrcLibQuery(raw: String): String {
+        var s = stripHddPrefix(raw)
+        s = s.replace(Regex("\\([^)]*(official|mv|video|lyric|lyrics|audio|live|remix|version|remaster|hd|hq|4k|flac|ape|feat|ft)[^)]*\\)", RegexOption.IGNORE_CASE), " ")
+        s = s.replace(Regex("\\[[^\\]]*\\]"), " ")
+        s = s.replace(Regex("\\b(feat\\.?|ft\\.?|featuring)\\b.*$", RegexOption.IGNORE_CASE), " ")
+        s = s.replace(Regex("\\s+"), " ").trim()
+        return s
+    }
+
+    private suspend fun fetchLyricsFromLrcLib(song: Song): List<LyricLine> {
+        val cleanTitle = cleanLrcLibQuery(song.title).ifBlank { song.title.trim() }
+        val cleanArtist = cleanLrcLibQuery(
+            song.artist.split(",", ";", "&", " feat", " ft.", ignoreCase = true).firstOrNull().orEmpty()
+        ).ifBlank { song.artist.trim() }
+        if (cleanTitle.isBlank()) return emptyList()
+
+        val cacheKey = "${cleanArtist.lowercase()}|${cleanTitle.lowercase()}|${song.durationSec}"
+        lrcLibCache.get(cacheKey)?.let { return it }
+
+        val fetched = withContext(Dispatchers.IO) {
+            runCatching {
+                // 1. Try exact match endpoint (/api/get) first when artist is known
+                if (cleanArtist.isNotBlank()) {
+                    val encTrack = URLEncoder.encode(cleanTitle, "UTF-8")
+                    val encArtist = URLEncoder.encode(cleanArtist, "UTF-8")
+                    val durPart = if (song.durationSec > 0) "&duration=${song.durationSec}" else ""
+                    val getUrl = "https://lrclib.net/api/get?track_name=$encTrack&artist_name=$encArtist$durPart"
+                    val req = Request.Builder()
+                        .url(getUrl)
+                        .header("User-Agent", "KhoaFy/1.7.12 (https://github.com/khoa81-prog/KhoaFy)")
+                        .build()
+                    http.newCall(req).execute().use { resp ->
+                        if (resp.isSuccessful) {
+                            val obj = JSONObject(resp.body?.string().orEmpty())
+                            val synced = obj.optString("syncedLyrics", "").trim()
+                            if (synced.isNotBlank() && synced != "null") {
+                                val parsed = parsePlainOrLrcLyrics(synced)
+                                if (parsed.isNotEmpty()) return@runCatching parsed
+                            }
+                            val plain = obj.optString("plainLyrics", "").trim()
+                            if (plain.isNotBlank() && plain != "null") {
+                                val parsed = parsePlainOrLrcLyrics(plain)
+                                if (parsed.isNotEmpty()) return@runCatching parsed
+                            }
+                        }
+                    }
+                }
+
+                // 2. Fallback to search endpoint (/api/search) and pick best synced/duration match
+                val encTrack = URLEncoder.encode(cleanTitle, "UTF-8")
+                val encArtist = URLEncoder.encode(cleanArtist, "UTF-8")
+                val searchUrl = if (cleanArtist.isNotBlank()) {
+                    "https://lrclib.net/api/search?track_name=$encTrack&artist_name=$encArtist"
+                } else {
+                    "https://lrclib.net/api/search?q=$encTrack"
+                }
+                val req = Request.Builder()
+                    .url(searchUrl)
+                    .header("User-Agent", "KhoaFy/1.7.12 (https://github.com/khoa81-prog/KhoaFy)")
+                    .build()
+                http.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@runCatching emptyList()
+                    val arr = JSONArray(resp.body?.string().orEmpty())
+                    if (arr.length() == 0) return@runCatching emptyList()
+
+                    var bestSynced: List<LyricLine>? = null
+                    var bestSyncedDiff = Int.MAX_VALUE
+                    var bestPlain: List<LyricLine>? = null
+                    var bestPlainDiff = Int.MAX_VALUE
+
+                    for (i in 0 until arr.length().coerceAtMost(8)) {
+                        val item = arr.optJSONObject(i) ?: continue
+                        val dur = item.optDouble("duration", 0.0).toInt()
+                        val diff = if (song.durationSec > 0 && dur > 0) kotlin.math.abs(dur - song.durationSec) else 0
+                        val syncedRaw = item.optString("syncedLyrics", "").trim()
+                        if (syncedRaw.isNotBlank() && syncedRaw != "null") {
+                            val parsed = parsePlainOrLrcLyrics(syncedRaw)
+                            if (parsed.isNotEmpty() && diff < bestSyncedDiff) {
+                                bestSynced = parsed
+                                bestSyncedDiff = diff
+                            }
+                        }
+                        val plainRaw = item.optString("plainLyrics", "").trim()
+                        if (plainRaw.isNotBlank() && plainRaw != "null") {
+                            val parsed = parsePlainOrLrcLyrics(plainRaw)
+                            if (parsed.isNotEmpty() && diff < bestPlainDiff) {
+                                bestPlain = parsed
+                                bestPlainDiff = diff
+                            }
+                        }
+                    }
+                    bestSynced ?: bestPlain ?: emptyList()
+                }
+            }.getOrDefault(emptyList())
+        }
+
+        lrcLibCache.put(cacheKey, fetched)
+        return fetched
     }
 
     private fun parsePlainOrLrcLyrics(raw: String): List<LyricLine> {

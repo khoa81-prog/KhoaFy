@@ -56,7 +56,8 @@ data class AppSettings(
     val crossfadeSeconds: Int = 0, // 0 = Off (Gapless only), 2, 4, 6, 8
     val syncPlayQueue: Boolean = false, // Default OFF so banner doesn't nag
     val audioCacheMaxMb: Int = 1536, // Local audio disk cache limit: 256, 512, 1024, 1536 (default 1.5 GB), 2048, or 3072 MB (3 GB)
-    val aurralUrl: String = "" // Admin-only embedded Aurral server URL (blank by default)
+    val aurralUrl: String = "", // Admin-only embedded Aurral server URL (blank by default)
+    val enableLrcLib: Boolean = true // Fetch synced lyrics from LRCLIB when server has none or unsynced
 )
 
 data class RemotePlayQueue(

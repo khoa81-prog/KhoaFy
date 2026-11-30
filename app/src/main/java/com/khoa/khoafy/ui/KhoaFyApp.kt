@@ -2198,6 +2198,30 @@ fun SettingsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.Lyrics, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(str.lrcLibTitle, color = SpotifyTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                            Text(str.lrcLibSubtitle, color = SpotifyTextSecondary, fontSize = 12.sp)
+                        }
+                        Switch(
+                            checked = state.settings.enableLrcLib,
+                            onCheckedChange = { checked ->
+                                player.updateSettings(state.settings.copy(enableLrcLib = checked))
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.Black,
+                                checkedTrackColor = SpotifyGreen
+                            )
+                        )
+                    }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
                             .clickable { onOpenSleepTimer() }
                             .padding(vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -2346,6 +2370,7 @@ fun SettingsScreen(
                                 AudioCacheManager.clearAudioCache(ctx)
                                 player.clearDownloadedFlags()
                                 client.clearArtCache()
+                                client.clearLyricsCache()
                                 prefs.clearHddCache()
                                 audioCacheMb = AudioCacheManager.getCacheSizeBytes(ctx) / (1024.0 * 1024.0)
                                 cacheClearedMsg = str.cacheClearedText
@@ -2532,7 +2557,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.7.11", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.7.12", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -8768,10 +8793,10 @@ private fun NowPlayingScreen(
     val isLandscape = cfg.screenWidthDp > cfg.screenHeightDp
 
     val needLyrics = if (isLandscape) landscapeRightTab == 1 else showLyricsPortrait
-    LaunchedEffect(song.id, needLyrics) {
+    LaunchedEffect(song.id, needLyrics, state.settings.enableLrcLib) {
         if (needLyrics) {
             loadingLyrics = true
-            lyrics = client.getLyrics(song)
+            lyrics = client.getLyrics(song, useLrcLib = state.settings.enableLrcLib)
             loadingLyrics = false
         }
     }

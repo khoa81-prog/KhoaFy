@@ -204,7 +204,9 @@ data class AppStrings(
     val aurralUrlPlaceholder: String,
     val aurralSaveAndOpen: String,
     val aurralEditUrlTitle: String,
-    val aurralSaveBtn: String
+    val aurralSaveBtn: String,
+    val lrcLibTitle: String,
+    val lrcLibSubtitle: String
 )
 
 val VietnameseStrings = AppStrings(
@@ -409,7 +411,9 @@ val VietnameseStrings = AppStrings(
     aurralUrlPlaceholder = "https://aurral.domain.com",
     aurralSaveAndOpen = "Lưu & mở Aurral",
     aurralEditUrlTitle = "Đổi địa chỉ Aurral",
-    aurralSaveBtn = "Lưu"
+    aurralSaveBtn = "Lưu",
+    lrcLibTitle = "Lời bài hát trực tuyến (LRCLIB)",
+    lrcLibSubtitle = "Tự động tìm lời đồng bộ chạy chữ từ LRCLIB khi máy chủ chưa có"
 )
 
 val EnglishStrings = AppStrings(
@@ -614,7 +618,9 @@ val EnglishStrings = AppStrings(
     aurralUrlPlaceholder = "https://aurral.domain.com",
     aurralSaveAndOpen = "Save & open Aurral",
     aurralEditUrlTitle = "Edit Aurral URL",
-    aurralSaveBtn = "Save"
+    aurralSaveBtn = "Save",
+    lrcLibTitle = "Online Synced Lyrics (LRCLIB)",
+    lrcLibSubtitle = "Automatically fetch synced lyrics from LRCLIB when server has none"
 )
 
 val LocalStrings = staticCompositionLocalOf { VietnameseStrings }

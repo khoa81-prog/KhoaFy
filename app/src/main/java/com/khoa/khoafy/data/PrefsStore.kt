@@ -59,6 +59,7 @@ class PrefsStore(context: Context) {
             .putBoolean("sync_play_queue", settings.syncPlayQueue)
             .putInt("audio_cache_max_mb", settings.audioCacheMaxMb)
             .putString("aurral_url", settings.aurralUrl.trim())
+            .putBoolean("enable_lrclib", settings.enableLrcLib)
             .apply()
     }
 
@@ -97,7 +98,8 @@ class PrefsStore(context: Context) {
             audioCacheMaxMb = prefs.getInt("audio_cache_max_mb", 1536).let {
                 if (it in setOf(256, 512, 1024, 1536, 2048, 3072)) it else 1536
             },
-            aurralUrl = prefs.getString("aurral_url", "")?.trim() ?: ""
+            aurralUrl = prefs.getString("aurral_url", "")?.trim() ?: "",
+            enableLrcLib = prefs.getBoolean("enable_lrclib", true)
         )
     }
 
