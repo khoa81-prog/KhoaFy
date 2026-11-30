@@ -1,7 +1,7 @@
-# KhoaFy v1.6.2 (3-Dot Popup Menu in Up Next Queue — Car & Mobile)
+# KhoaFy v1.6.3 (Android Auto Native Support — MediaLibraryService + Voice Search)
 
-## Nâng cấp trong v1.6.2
-- **Thêm nút 3 chấm (`⋮`) mở Popup YTM cho từng bài trong danh sách `Tiếp theo`**:
-  - Gắn nút `⋮` ngay bên cạnh tay nắm kéo (`=`) trên từng bài trong danh sách hàng chờ (cả cột **Tiếp theo** màn hình ngang trên xe BYD M6 lẫn bảng vuốt lên hàng chờ trên điện thoại).
-  - Không đụng thao tác nhấn giữ kéo sắp xếp hay vuốt ngang xóa bài.
-  - Bổ sung luôn tùy chọn **Loại bỏ khỏi danh sách chờ** ngay trong Popup khi mở từ hàng chờ.
+## Nâng cấp trong v1.6.3
+- **Hỗ trợ chuẩn Android Auto (`MediaLibraryService` + `automotive_app_desc.xml`)**:
+  - Hiện đủ 4 tab duyệt nhạc gốc trên màn hình Android Auto: **Trang chủ** (*Nghe gần đây*, *Bài hát đã thích*, *Nhạc đã tải Offline*, *Phát ngẫu nhiên*), **Playlist**, **Album** và **Nghệ sĩ**.
+  - Tự động nạp trọn danh sách phát khi chạm chọn bài trên màn hình xe để nút chuyển bài trên vô lăng hoạt động liền mạch.
+  - Hỗ trợ **Tìm kiếm bằng giọng nói** (Google Assistant trên Android Auto: *"Phát [tên bài/ca sĩ] trên KhoaFy"*).
