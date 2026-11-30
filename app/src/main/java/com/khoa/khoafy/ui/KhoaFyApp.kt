@@ -363,10 +363,33 @@ fun CoverArtBox(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     fallbackIcon: ImageVector = Icons.Rounded.MusicNote,
-    fallbackGradient: List<Color> = listOf(Color(0xFF2E3B33), Color(0xFF1A1A1A))
+    fallbackGradient: List<Color> = listOf(Color(0xFF2E3B33), Color(0xFF1A1A1A)),
+    fallbackQuery: String? = null
 ) {
     val context = LocalContext.current
-    if (url.isNullOrBlank()) {
+    val effectiveQuery = remember(fallbackQuery, contentDescription) {
+        val raw = fallbackQuery?.takeIf { it.isNotBlank() }
+            ?: contentDescription?.takeIf {
+                it.isNotBlank() && !it.equals("Cover", true) && !it.equals("Album", true)
+            }
+        raw?.trim().orEmpty()
+    }
+    var primaryFailed by remember(url) { mutableStateOf(url.isNullOrBlank()) }
+    var autoArtUrl by remember(url, effectiveQuery) {
+        mutableStateOf(
+            if (url.isNullOrBlank()) MissingArtworkResolver.peekCached(context, effectiveQuery) else null
+        )
+    }
+
+    LaunchedEffect(primaryFailed, effectiveQuery) {
+        if (primaryFailed && autoArtUrl == null && effectiveQuery.isNotBlank()) {
+            autoArtUrl = MissingArtworkResolver.resolve(context, effectiveQuery)
+        }
+    }
+
+    val activeUrl = if (!primaryFailed && !url.isNullOrBlank()) url else autoArtUrl
+
+    if (activeUrl.isNullOrBlank()) {
         Box(
             modifier = modifier.background(Brush.linearGradient(fallbackGradient)),
             contentAlignment = Alignment.Center
@@ -379,9 +402,9 @@ fun CoverArtBox(
             )
         }
     } else {
-        val request = remember(url) {
+        val request = remember(activeUrl) {
             ImageRequest.Builder(context)
-                .data(url)
+                .data(activeUrl)
                 .crossfade(false)
                 .build()
         }
@@ -390,6 +413,11 @@ fun CoverArtBox(
             contentDescription = contentDescription,
             contentScale = ContentScale.Crop,
             modifier = modifier.background(SpotifySurfaceLight),
+            onError = {
+                if (!primaryFailed) {
+                    primaryFailed = true
+                }
+            },
             error = {
                 Box(
                     modifier = Modifier.fillMaxSize().background(Brush.linearGradient(fallbackGradient)),
@@ -2375,7 +2403,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.7.2", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.7.3", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -2561,7 +2589,8 @@ fun QueueListContent(
                             CoverArtBox(
                                 url = client.getCoverArtUrl(song.coverArtId, 200),
                                 contentDescription = song.title,
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier.fillMaxSize(),
+                                fallbackQuery = "${song.artist}|||${song.title}"
                             )
                             if (isPlayed && !isDragging) {
                                 Box(
@@ -6214,7 +6243,8 @@ private fun LibraryTab(
                                             url = client.getCoverArtUrl(al.coverArtId, 200),
                                             contentDescription = al.name,
                                             modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)),
-                                            fallbackIcon = Icons.Rounded.Album
+                                            fallbackIcon = Icons.Rounded.Album,
+                                            fallbackQuery = "${al.artist}|||${al.name}"
                                         )
                                         Spacer(Modifier.width(12.dp))
                                         Column(modifier = Modifier.weight(1f)) {
@@ -6295,7 +6325,8 @@ private fun LibraryTab(
                                             url = client.getCoverArtUrl(al.coverArtId, 200),
                                             contentDescription = al.name,
                                             modifier = Modifier.size(54.dp).clip(RoundedCornerShape(10.dp)),
-                                            fallbackIcon = Icons.Rounded.Album
+                                            fallbackIcon = Icons.Rounded.Album,
+                                            fallbackQuery = "${al.artist}|||${al.name}"
                                         )
                                         Spacer(Modifier.width(12.dp))
                                         Column(modifier = Modifier.weight(1f)) {
@@ -6973,7 +7004,8 @@ private fun SongRowItem(
         CoverArtBox(
             url = coverUrl,
             contentDescription = song.title,
-            modifier = Modifier.size(52.dp).clip(RoundedCornerShape(6.dp))
+            modifier = Modifier.size(52.dp).clip(RoundedCornerShape(6.dp)),
+            fallbackQuery = "${song.artist}|||${song.title}"
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -7108,6 +7140,7 @@ private fun MiniPlayerBar(
             CoverArtBox(
                 url = coverUrl,
                 contentDescription = song.title,
+                fallbackQuery = "${song.artist}|||${song.title}",
                 modifier = Modifier
                     .size(46.dp)
                     .clip(if (glassMode) CircleShape else RoundedCornerShape(if (m3Mode) 8.dp else 6.dp))
@@ -8368,7 +8401,8 @@ private fun NowPlayingScreen(
                                     contentDescription = song.title,
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .clip(RoundedCornerShape(14.dp))
+                                        .clip(RoundedCornerShape(14.dp)),
+                                    fallbackQuery = "${song.artist}|||${song.title}"
                                 )
                                 SourceInfoBadgeButton(
                                     song = song,
@@ -8597,7 +8631,8 @@ private fun NowPlayingScreen(
                                     contentDescription = song.title,
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .clip(RoundedCornerShape(14.dp))
+                                        .clip(RoundedCornerShape(14.dp)),
+                                    fallbackQuery = "${song.artist}|||${song.title}"
                                 )
                                 // Small 'i' Album Info button at bottom-right corner of cover art
                                 SourceInfoBadgeButton(
