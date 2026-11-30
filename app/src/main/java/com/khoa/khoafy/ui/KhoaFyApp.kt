@@ -5769,6 +5769,14 @@ private fun LibraryTab(
     var hddQuery by remember { mutableStateOf("") }
     var hddSelectedLetter by remember { mutableStateOf<String?>(null) }
     var hddSearchResults by remember { mutableStateOf(HddSearchResults()) }
+    val (hddLetterGroups, hddAvailableLetters) = remember(hddLibrary) {
+        val albums = hddLibrary?.albums.orEmpty()
+        val groups = albums.groupBy { alphabetBucketFor(it.name) }
+        val letters = groups.keys.sortedWith(
+            compareBy<String> { if (it == "#") 1 else 0 }.thenBy { it }
+        )
+        groups to letters
+    }
 
     LaunchedEffect(filter, hddOwnerKey) {
         if (filter == LibraryFilter.HDD_LOSSLESS && hddLibrary == null && !loadingHdd) {
@@ -6111,14 +6119,9 @@ private fun LibraryTab(
                 } else {
                     val qNorm = normalizeVnSearch(hddQuery)
                     if (qNorm.isBlank()) {
-                        // Browse ALL HDD Albums alphabetically A -> Z (memoized for lag-free scrolling)
-                        val (letterGroups, availableLetters) = remember(hddData) {
-                            val groups = hddData.albums.groupBy { alphabetBucketFor(it.name) }
-                            val letters = groups.keys.sortedWith(
-                                compareBy<String> { if (it == "#") 1 else 0 }.thenBy { it }
-                            )
-                            groups to letters
-                        }
+                        // Browse ALL HDD Albums alphabetically A -> Z (pre-memoized in @Composable scope)
+                        val letterGroups = hddLetterGroups
+                        val availableLetters = hddAvailableLetters
 
                         item(key = "hdd_stats_and_az") {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
