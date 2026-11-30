@@ -423,6 +423,40 @@ class SubsonicClient(val config: ServerConfig) {
         data
     }.getOrDefault(HddLibraryData()) }
 
+
+    /**
+     * Queries search3.view on the server and keeps ONLY local HDD albums, artists & songs
+     * (never mixes YouTube / YouTube Music tracks). Used to complement local HDD cache search.
+     */
+    suspend fun searchHddOnServer(query: String): HddLibraryData = withContext(Dispatchers.Default) {
+        runCatching {
+            val cleanQ = query.trim()
+            if (cleanQ.length < 2) return@runCatching HddLibraryData()
+            val sub = getJson(
+                "search3.view",
+                mapOf(
+                    "query" to cleanQ,
+                    "artistCount" to "25",
+                    "albumCount" to "40",
+                    "songCount" to "80"
+                )
+            )
+            val sr = sub.optJSONObject("searchResult3")
+            val albums = parseAlbums(sr?.optJSONArray("album"))
+                .filter { isHddItemId(it.id, it.coverArtId) }
+                .distinctBy { it.id }
+                .map { it.copy(name = stripHddPrefix(it.name)) }
+            val artists = parseArtists(sr?.optJSONArray("artist"))
+                .filter { isHddItemId(it.id, it.coverArtId) }
+                .distinctBy { it.id }
+            val songs = parseSongs(sr?.optJSONArray("song"))
+                .filter { !it.isOnlineSource || isHddItemId(it.id, it.coverArtId) }
+                .distinctBy { it.id }
+                .map { it.copy(title = stripHddPrefix(it.title), album = stripHddPrefix(it.album)) }
+            HddLibraryData(albums = albums, artists = artists, songs = songs)
+        }.getOrDefault(HddLibraryData())
+    }
+
     suspend fun getAlbumList(type: String, size: Int = 15): List<AlbumItem> = runCatching {
         val sub = getJson("getAlbumList2.view", mapOf("type" to type, "size" to size.toString()))
         val arr = sub.optJSONObject("albumList2")?.optJSONArray("album")

@@ -2403,7 +2403,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.7.3", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.7.4", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -5798,6 +5798,7 @@ private fun LibraryTab(
     var hddQuery by remember { mutableStateOf("") }
     var hddSelectedLetter by remember { mutableStateOf<String?>(null) }
     var hddSearchResults by remember { mutableStateOf(HddSearchResults()) }
+    var searchingHddServer by remember { mutableStateOf(false) }
     val (hddLetterGroups, hddAvailableLetters) = remember(hddLibrary) {
         val albums = hddLibrary?.albums.orEmpty()
         val groups = albums.groupBy { alphabetBucketFor(it.name) }
@@ -5841,23 +5842,59 @@ private fun LibraryTab(
 
     LaunchedEffect(hddLibrary, hddQuery) {
         val data = hddLibrary
-        val qNorm = normalizeVnSearch(hddQuery)
-        if (data == null || qNorm.isBlank()) {
+        val qRaw = hddQuery.trim()
+        val qNorm = normalizeVnSearch(qRaw)
+        if (qNorm.isBlank()) {
             hddSearchResults = HddSearchResults()
+            searchingHddServer = false
             return@LaunchedEffect
         }
         delay(120)
-        hddSearchResults = withContext(Dispatchers.Default) {
-            val qTokens = qNorm.split(Regex("\\s+")).filter { it.isNotBlank() }
-            fun matchesAll(vararg fields: String): Boolean {
-                val hay = normalizeVnSearch(fields.joinToString(" "))
-                return qTokens.all { hay.contains(it) }
+        val localRes = if (data != null) {
+            withContext(Dispatchers.Default) {
+                val stripPunct = Regex("[-'’._,()\\[\\]]+")
+                val qClean = qNorm.replace(stripPunct, " ").trim()
+                val qCompact = qNorm.replace(stripPunct, "").replace(Regex("\\s+"), "")
+                val qTokens = qClean.split(Regex("\\s+")).filter { it.isNotBlank() }
+                val qTokensNoHyphen = qNorm.split(Regex("\\s+"))
+                    .map { it.replace(stripPunct, "") }
+                    .filter { it.isNotBlank() }
+
+                fun matchesAll(vararg fields: String): Boolean {
+                    val hayNorm = normalizeVnSearch(fields.joinToString(" "))
+                    val hayNoPunct = hayNorm.replace(stripPunct, "")
+                    val haySpaced = hayNorm.replace(stripPunct, " ")
+                    if (qTokensNoHyphen.isNotEmpty() && qTokensNoHyphen.all { hayNoPunct.contains(it) }) return true
+                    if (qTokens.isNotEmpty() && qTokens.all { haySpaced.contains(it) }) return true
+                    return qCompact.length >= 3 && hayNoPunct.replace(Regex("\\s+"), "").contains(qCompact)
+                }
+                HddSearchResults(
+                    albums = data.albums.filter { matchesAll(it.name, it.artist) },
+                    artists = data.artists.filter { matchesAll(it.name) },
+                    songs = data.songs.filter { matchesAll(it.title, it.artist, it.album) }
+                )
             }
-            HddSearchResults(
-                albums = data.albums.filter { matchesAll(it.name, it.artist) },
-                artists = data.artists.filter { matchesAll(it.name) },
-                songs = data.songs.filter { matchesAll(it.title, it.artist, it.album) }
+        } else {
+            HddSearchResults()
+        }
+        hddSearchResults = localRes
+
+        // Hybrid server-side HDD search (strictly local HDD only, zero YouTube) so no track is ever missed
+        if (qRaw.length >= 2) {
+            searchingHddServer = true
+            delay(180)
+            val srv = client.searchHddOnServer(qRaw)
+            val mergedAlbums = (localRes.albums + srv.albums).distinctBy { it.id }
+            val mergedArtists = (localRes.artists + srv.artists).distinctBy { it.id }
+            val mergedSongs = (localRes.songs + srv.songs).distinctBy { it.id }
+            hddSearchResults = HddSearchResults(
+                albums = mergedAlbums,
+                artists = mergedArtists,
+                songs = mergedSongs
             )
+            searchingHddServer = false
+        } else {
+            searchingHddServer = false
         }
     }
 
@@ -6296,12 +6333,30 @@ private fun LibraryTab(
 
                         if (matchedAlbums.isEmpty() && matchedArtists.isEmpty() && matchedSongs.isEmpty()) {
                             item(key = "hdd_no_match") {
-                                Text(
-                                    str.hddNoSearchMatch,
-                                    color = SpotifyTextSecondary,
-                                    fontSize = 14.sp,
-                                    modifier = Modifier.padding(vertical = 16.dp)
-                                )
+                                if (searchingHddServer) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 20.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        CircularProgressIndicator(
+                                            color = SpotifyGreen,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(10.dp))
+                                        Text(str.searchingText, color = SpotifyTextSecondary, fontSize = 14.sp)
+                                    }
+                                } else {
+                                    Text(
+                                        str.hddNoSearchMatch,
+                                        color = SpotifyTextSecondary,
+                                        fontSize = 14.sp,
+                                        modifier = Modifier.padding(vertical = 16.dp)
+                                    )
+                                }
                             }
                         } else {
                             if (matchedAlbums.isNotEmpty()) {

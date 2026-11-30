@@ -1,6 +1,6 @@
-# KhoaFy v1.7.3 (Auto-Fetch Missing Cover Art 600×600 + Admin Delete HDD + 0ms HDD Cache)
+# KhoaFy v1.7.4 (Fix Local HDD Library Search — Punctuation-Insensitive + Hybrid Server HDD Search)
 
-## Nâng cấp trong v1.7.3 (xây từ bản ổn định v1.7.2, giữ nguyên không transcode APE)
-- **Bổ sung lại và nâng cấp bộ tự động tìm ảnh bìa bị thiếu (`MissingArtworkResolver`)**:
-  - Tự động cắt bỏ phần nghệ sĩ khách mời dài (`feat.`, `ft.`, dấu phẩy) để tìm chính xác bài gốc (ví dụ `Enrique Iglesias feat. Sean Paul... — Bailando` → tìm `Enrique Iglesias Bailando`).
-  - Tự tải ảnh bìa **600×600** từ **iTunes Search API** (dự phòng **Deezer API**) và lưu đệm vĩnh viễn trên máy, áp dụng cho cả màn hình **Đang phát (Now Playing)**, **Thanh MiniPlayer**, **Hàng chờ**, **Danh sách bài hát** và **Album HDD**.
+## Sửa lỗi trong v1.7.4
+- **Sửa lỗi tìm kiếm trong tab `Chất lượng cao` (Hi-Res / HDD) bỏ sót bài hát có sẵn trên ổ cứng**:
+  - **Bỏ qua dấu gạch nối và dấu câu** khi so khớp nội bộ (ví dụ gõ `unbreak my heart` sẽ khớp ngay cả `Un-Break My Heart` lẫn `Unbreak My Heart`, gõ `cant` khớp `Can't`).
+  - **Tìm kiếm lai nội bộ + máy chủ HDD (`searchHddOnServer`)**: Kết hợp kết quả 0ms từ bộ nhớ đệm trên máy với truy vấn trực tiếp kho HDD trên Navidrome (lọc chặt chỉ giữ nhạc ổ cứng, không lẫn YouTube) để đảm bảo không bao giờ bỏ sót bất kỳ bài hát, album hay ca sĩ nào có trong ổ cứng.
