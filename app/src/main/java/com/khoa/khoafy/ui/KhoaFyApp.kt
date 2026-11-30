@@ -6347,7 +6347,7 @@ private fun LibraryTab(
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Spacer(Modifier.width(10.dp))
-                                        Text(str.searchingText, color = SpotifyTextSecondary, fontSize = 14.sp)
+                                        Text(str.hddLoadingMsg, color = SpotifyTextSecondary, fontSize = 14.sp)
                                     }
                                 } else {
                                     Text(
