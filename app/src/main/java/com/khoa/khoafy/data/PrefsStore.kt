@@ -90,11 +90,11 @@ class PrefsStore(context: Context) {
             themeId = prefs.getString("theme_id", "cover_art") ?: "cover_art",
             liquidGlass = (prefs.getString("ui_style", null) ?: if (prefs.getBoolean("liquid_glass_ui", false)) "liquid_glass" else "material_you") == "liquid_glass",
             uiStyle = prefs.getString("ui_style", null) ?: if (prefs.getBoolean("liquid_glass_ui", false)) "liquid_glass" else "material_you",
-            waveformSeekBar = prefs.getBoolean("waveform_seek_bar", false),
+            waveformSeekBar = prefs.getBoolean("waveform_seek_bar", true),
             crossfadeSeconds = prefs.getInt("crossfade_seconds", 0).coerceIn(0, 10),
             syncPlayQueue = prefs.getBoolean("sync_play_queue", false),
-            audioCacheMaxMb = prefs.getInt("audio_cache_max_mb", 512).let {
-                if (it in setOf(256, 512, 1024)) it else 512
+            audioCacheMaxMb = prefs.getInt("audio_cache_max_mb", 1024).let {
+                if (it in setOf(256, 512, 1024, 1536, 2048)) it else 1024
             }
         )
     }

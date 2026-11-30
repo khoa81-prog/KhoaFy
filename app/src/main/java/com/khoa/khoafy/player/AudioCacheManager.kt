@@ -102,7 +102,7 @@ private class DynamicLruCacheEvictor(initialMaxBytes: Long) : CacheEvictor {
 @OptIn(UnstableApi::class)
 object AudioCacheManager {
 
-    const val DEFAULT_CACHE_MB = 512
+    const val DEFAULT_CACHE_MB = 1024
 
     @Volatile
     private var simpleCache: SimpleCache? = null
@@ -145,7 +145,7 @@ object AudioCacheManager {
     }
 
     private fun sanitizeLimitMb(mb: Int): Int =
-        if (mb in setOf(256, 512, 1024)) mb else DEFAULT_CACHE_MB
+        if (mb in setOf(256, 512, 1024, 1536, 2048)) mb else DEFAULT_CACHE_MB
 
     fun getCache(context: Context): SimpleCache {
         return simpleCache ?: synchronized(this) {
@@ -174,7 +174,7 @@ object AudioCacheManager {
 
     fun buildCacheDataSourceFactory(context: Context): CacheDataSource.Factory {
         val upstreamFactory = OkHttpDataSource.Factory(audioStreamOkHttpClient)
-            .setUserAgent("KhoaFy/1.7.6 (Android)")
+            .setUserAgent("KhoaFy/1.7.7 (Android)")
         return CacheDataSource.Factory()
             .setCache(getCache(context))
             .setUpstreamDataSourceFactory(upstreamFactory)

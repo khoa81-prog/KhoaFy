@@ -2206,8 +2206,10 @@ fun SettingsScreen(
                     val cacheScope = rememberCoroutineScope()
                     val maxCacheLabel = when (state.settings.audioCacheMaxMb) {
                         256 -> "256 MB"
-                        1024 -> "1 GB"
-                        else -> "512 MB"
+                        512 -> "512 MB"
+                        1536 -> "1.5 GB"
+                        2048 -> "2 GB"
+                        else -> "1 GB"
                     }
                     Text(
                         str.audioCacheUsed(String.format("%.1f", audioCacheMb), maxCacheLabel),
@@ -2221,9 +2223,15 @@ fun SettingsScreen(
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            val cacheOpts = listOf(256 to "256 MB", 512 to "512 MB", 1024 to "1 GB")
-                            cacheOpts.forEach { (mbVal, lbl) ->
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val cacheOpts = listOf(
+                                256 to "256 MB",
+                                512 to "512 MB",
+                                1024 to "1 GB",
+                                1536 to "1.5 GB",
+                                2048 to "2 GB"
+                            )
+                            items(cacheOpts) { (mbVal, lbl) ->
                                 val sel = state.settings.audioCacheMaxMb == mbVal
                                 Box(
                                     modifier = Modifier
@@ -2447,7 +2455,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.7.6", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.7.7", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
