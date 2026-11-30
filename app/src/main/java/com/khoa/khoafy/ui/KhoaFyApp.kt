@@ -8,7 +8,6 @@ import android.content.Intent
 import android.speech.RecognizerIntent
 import android.net.Uri
 import android.view.ViewGroup
-import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
@@ -2533,7 +2532,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.7.10", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.7.11", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -4685,6 +4684,17 @@ private fun AurralTab(
                     ) {
                         Text("Tải lại", color = SpotifyGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
+                    IconButton(
+                        onClick = { webErrorMsg = null },
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = "Close",
+                            tint = Color(0xFFFFB4AB),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
 
@@ -4766,16 +4776,6 @@ private fun AurralTab(
                             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                 loadProgress = newProgress
                                 isLoading = newProgress < 100
-                            }
-
-                            override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
-                                if (consoleMessage?.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
-                                    val msg = consoleMessage.message().orEmpty()
-                                    if (msg.isNotBlank() && webErrorMsg == null) {
-                                        webErrorMsg = "JS: $msg"
-                                    }
-                                }
-                                return super.onConsoleMessage(consoleMessage)
                             }
                         }
                         onResume()
