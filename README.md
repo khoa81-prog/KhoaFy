@@ -1,7 +1,7 @@
-# KhoaFy v1.6.7 (Fix YT / YTM / HDD Source Badge Detection for Mirasonic)
+# KhoaFy v1.6.8 (Global Movie / Drama / Short-Drama / Non-Music Spam Blocker)
 
-## Sửa lỗi trong v1.6.7
-- **Sửa lỗi nhận diện sai nguồn bài hát ở logo mini góc dưới phải**:
-  - Trước đây `SourceInfoBadgeButton` chỉ kiểm tra tiền tố `ytm_` / `yt_`, trong khi Mirasonic trả về mã video YouTube 11 ký tự (kèm `coverArt` dạng `yt37_...` và `genre` là `YouTube Music` / `YouTube`), còn nhạc ổ cứng mới có tiền tố `hdd`.
-  - Bản `v1.6.7` nhận diện chính xác 100% cả 3 nguồn: **HDD** (xanh ngọc), **YTM** (tròn đỏ có vòng đĩa), **YT** (bo góc đỏ nút Play).
-- Thêm `.trashed-*` vào `.gitignore` để tự động bỏ qua tệp rác ẩn của Android khi push qua Termux.
+## Nâng cấp trong v1.6.8
+- **Bộ lọc chặn triệt để kênh phim, ngôn tình, tổng tài, review phim, truyện đọc & video dài không phải nhạc**:
+  - Chặn toàn bộ các kênh/video phim bộ, phim ngắn, drama (như *POCO PHIM*, *Ghiền Phim Tổng Tài*, *Rạp Phim Ngôn Tình*, *Tổng Tài TV*, *Kẹo Sữa Drama*...) trên cả **Tìm kiếm**, **Trang chủ (Album gần đây / Mới nhất / Ngẫu nhiên)**, **Nghệ sĩ** và **Radio**.
+  - Tự động loại bỏ video online dài từ **45 phút trở lên** không có từ khóa tuyển tập nhạc (giữ nguyên các bản *Liên khúc Bolero*, *Tuyển tập nhạc vàng*, *Nonstop*, *Nhạc phim / OST* thật).
+  - Bỏ cơ chế rơi lại danh sách rác khi toàn bộ kết quả tìm kiếm đều là phim/quảng cáo.

@@ -147,7 +147,7 @@ class SubsonicClient(val config: ServerConfig) {
         }
         val sub = getJson("getRandomSongs.view", params)
         val arr = sub.optJSONObject("randomSongs")?.optJSONArray("song")
-        parseSongs(arr)
+        parseSongs(arr).filterNot { isNonMusicSpam(it) }
     }.getOrDefault(emptyList())
 
     // Strictly fetch self-hosted Lossless songs from HDD (NEVER mix YouTube Music M4A tracks!)
@@ -202,7 +202,7 @@ class SubsonicClient(val config: ServerConfig) {
     suspend fun getAlbumList(type: String, size: Int = 15): List<AlbumItem> = runCatching {
         val sub = getJson("getAlbumList2.view", mapOf("type" to type, "size" to size.toString()))
         val arr = sub.optJSONObject("albumList2")?.optJSONArray("album")
-        parseAlbums(arr)
+        parseAlbums(arr).filterNot { isNonMusicSpamAlbum(it) }
     }.getOrDefault(emptyList())
 
     suspend fun getAlbumSongs(albumId: String): List<Song> = runCatching {
@@ -251,22 +251,32 @@ class SubsonicClient(val config: ServerConfig) {
         buildList {
             for (i in 0 until indexes.length()) {
                 val idxObj = indexes.optJSONObject(i) ?: continue
-                addAll(parseArtists(idxObj.optJSONArray("artist")))
+                addAll(parseArtists(idxObj.optJSONArray("artist")).filterNot { isNonMusicSpamArtist(it) })
             }
         }
     }.getOrDefault(emptyList())
 
     /**
-     * Filters out commercial audio-shop ads, karaoke hardware reviews, product sales,
-     * and emoji-clickbait spam videos that share a singer's name on YouTube (e.g. "Duy Quang Audio" selling vang số / pin sạc).
+     * Filters out non-music YouTube spam: movie/drama channels (e.g. POCO PHIM, Ghiền Phim, Kẹo Sữa Drama, Tổng Tài TV),
+     * movie recaps, audiobooks/podcasts, commercial audio-shop ads, and long (>45m) non-music videos.
+     * Preserves legitimate movie soundtracks ("nhạc phim" / "OST") and long Bolero/Nonstop music mixes.
      */
-    private fun isNonMusicSpam(song: Song): Boolean {
-        val rawTitle = song.title.trim()
+    private fun isNonMusicTextSpam(
+        title: String,
+        artist: String = "",
+        album: String = "",
+        durationSec: Int = 0,
+        isOnline: Boolean = true
+    ): Boolean {
+        val rawTitle = title.trim()
         if (rawTitle.isNotEmpty()) {
             val firstCp = rawTitle.codePointAt(0)
             if (firstCp >= 0x1F300 || firstCp in 0x2600..0x27BF) return true
         }
-        val combined = "${rawTitle.lowercase()} ${song.artist.lowercase()} ${song.album.lowercase()}"
+        val combined = "${rawTitle.lowercase()} ${artist.lowercase()} ${album.lowercase()}"
+        val artistLow = artist.trim().lowercase()
+
+        // 1. Commercial / audio-hardware shop ads
         val adKeywords = listOf(
             "vang số", "vang so", "vang cơ", "vang co",
             "dàn karaoke", "dan karaoke", "pin sạc", "pin sac",
@@ -285,7 +295,88 @@ class SubsonicClient(val config: ServerConfig) {
         )
         if (adKeywords.any { combined.contains(it) }) return true
         if (Regex("\\b0[35789]\\d{7,8}\\b").containsMatchIn(combined)) return true
+
+        // 2. Movie / Drama / Short-Drama / Story / Review / Podcast spam
+        val isSoundtrack = combined.contains("nhạc phim") || combined.contains("nhac phim") ||
+            Regex("\\b(ost|soundtrack)\\b").containsMatchIn(combined)
+
+        if (!isSoundtrack) {
+            if (Regex("\\b(phim|drama|cinema|movie|movies)\\b").containsMatchIn(combined)) return true
+            if (artistLow.endsWith(" tv") || artistLow.contains("phim") || artistLow.contains("drama")) return true
+        }
+
+        val movieDramaKeywords = listOf(
+            "review phim", "tóm tắt phim", "tom tat phim", "rạp phim", "rap phim",
+            "ghiền phim", "ghien phim", "poco phim", "mê phim", "me phim",
+            "phim ngắn", "phim ngan", "phim bộ", "phim bo", "phim lẻ", "phim le",
+            "phim ngôn tình", "phim ngon tinh", "phim hay", "phim mới", "phim moi",
+            "thuyết minh", "thuyet minh", "lồng tiếng", "long tieng",
+            "full bộ", "full bo", "trọn bộ", "tron bo", "tập cuối", "tap cuoi",
+            "short drama", "full movie",
+            "tổng tài", "tong tai", "ngôn tình", "ngon tinh",
+            "giả nghèo", "gia ngheo", "con rể", "con re",
+            "ép cưới", "ep cuoi", "hào môn", "hao mon", "bá đạo", "ba dao",
+            "xuyên không", "xuyen khong", "trọng sinh", "trong sinh",
+            "cô vợ", "co vo", "tiểu tam", "tieu tam", "chủ tịch giả", "chu tich gia",
+            "thiên kim", "thien kim", "phản diện", "phan dien",
+            "nữ chính", "nu chinh", "nam chính", "nam chinh", "đại tiểu thư", "dai tieu thu",
+            "truyện ma", "truyen ma", "truyện đêm", "truyen dem", "đọc truyện", "doc truyen",
+            "kể chuyện", "ke chuyen", "audiobook", "sách nói", "sach noi",
+            "podcast", "thời sự", "thoi su", "bản tin", "ban tin", "tin tức", "tin tuc",
+            "gameplay", "walkthrough", "reaction"
+        )
+        if (movieDramaKeywords.any { combined.contains(it) }) return true
+        if (Regex("\\b(tập|tap|episode)\\s*\\d+\\b").containsMatchIn(combined)) return true
+
+        // 3. Long online video guard (>= 45 min) without explicit music-mix keywords
+        if (isOnline && durationSec >= 2700) {
+            val musicMixHints = listOf(
+                "nhạc", "nhac", "bolero", "liên khúc", "lien khuc", "tuyển tập", "tuyen tap",
+                "album", "remix", "nonstop", "mix", "mashup", "medley", "live", "concert",
+                "karaoke", "hòa tấu", "hoa tau", "acoustic", "ballad", "trữ tình", "tru tinh",
+                "lofi", "chill", "piano", "guitar", "violin", "sax", "ost", "music",
+                "songs", "hits", "best of", "collection", "khúc", "tình ca", "tinh ca"
+            )
+            if (musicMixHints.none { combined.contains(it) }) return true
+        }
+
         return false
+    }
+
+    private fun isNonMusicSpam(song: Song): Boolean {
+        if (!song.isOnlineSource) return false
+        return isNonMusicTextSpam(
+            title = song.title,
+            artist = song.artist,
+            album = song.album,
+            durationSec = song.durationSec,
+            isOnline = true
+        )
+    }
+
+    private fun isNonMusicSpamAlbum(album: AlbumItem): Boolean {
+        val lowId = album.id.trim().lowercase()
+        val lowCov = album.coverArtId?.trim()?.lowercase().orEmpty()
+        if (lowId.startsWith("hdd") || lowCov.startsWith("hdd")) return false
+        return isNonMusicTextSpam(
+            title = album.name,
+            artist = album.artist,
+            album = album.name,
+            durationSec = 0,
+            isOnline = true
+        )
+    }
+
+    private fun isNonMusicSpamArtist(artist: ArtistItem): Boolean {
+        val lowId = artist.id.trim().lowercase()
+        if (lowId.startsWith("hdd")) return false
+        return isNonMusicTextSpam(
+            title = "",
+            artist = artist.name,
+            album = "",
+            durationSec = 0,
+            isOnline = true
+        )
     }
 
     private fun songMatchesArtist(song: Song, targetArtist: String): Boolean {
@@ -640,8 +731,7 @@ class SubsonicClient(val config: ServerConfig) {
         )
         val arr = sub.optJSONObject("searchResult3")?.optJSONArray("song")
         val raw = parseSongs(arr)
-        val clean = raw.filterNot { isNonMusicSpam(it) }
-        clean.ifEmpty { raw }
+        raw.filterNot { isNonMusicSpam(it) }
     }.getOrDefault(emptyList())
 
     data class LyricsSearchResult(
