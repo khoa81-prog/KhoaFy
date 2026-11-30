@@ -233,31 +233,141 @@ class SubsonicClient(val config: ServerConfig) {
             }
         }
 
-        val sub = getJson(
+        val pageSize = 500
+        val firstSub = getJson(
             "search3.view",
             mapOf(
                 "query" to "",
-                "artistCount" to "500",
-                "albumCount" to "1000",
-                "songCount" to "3000"
+                "artistCount" to pageSize.toString(),
+                "artistOffset" to "0",
+                "albumCount" to pageSize.toString(),
+                "albumOffset" to "0",
+                "songCount" to pageSize.toString(),
+                "songOffset" to "0"
             )
         )
-        val sr = sub.optJSONObject("searchResult3")
+        val firstSr = firstSub.optJSONObject("searchResult3")
 
-        val hddAlbums = parseAlbums(sr?.optJSONArray("album"))
-            .filter { isHddItemId(it.id, it.coverArtId) }
-            .distinctBy { it.id }
+        val rawAlbumsPage0 = parseAlbums(firstSr?.optJSONArray("album"))
+        val rawArtistsPage0 = parseArtists(firstSr?.optJSONArray("artist"))
+        val rawSongsPage0 = parseSongs(firstSr?.optJSONArray("song"))
+
+        val allAlbums = LinkedHashMap<String, AlbumItem>()
+        val allArtists = LinkedHashMap<String, ArtistItem>()
+        val allSongs = LinkedHashMap<String, Song>()
+
+        rawAlbumsPage0.filter { isHddItemId(it.id, it.coverArtId) }.forEach { allAlbums[it.id] = it }
+        rawArtistsPage0.filter { isHddItemId(it.id, it.coverArtId) }.forEach { allArtists[it.id] = it }
+        rawSongsPage0.filter { !it.isOnlineSource || isHddItemId(it.id, it.coverArtId) }.forEach { allSongs[it.id] = it }
+
+        // Navidrome caps search3.view at 500 items per page -> paginate remaining albums, artists & songs concurrently!
+        coroutineScope {
+            val dMoreAlbums = async {
+                if (rawAlbumsPage0.size < pageSize) return@async emptyList<AlbumItem>()
+                val extra = mutableListOf<AlbumItem>()
+                var offset = pageSize
+                while (offset < 5000) {
+                    val waveOffsets = listOf(offset, offset + pageSize).filter { it < 5000 }
+                    val waveResults = waveOffsets.map { off ->
+                        async {
+                            runCatching {
+                                val s = getJson(
+                                    "search3.view",
+                                    mapOf(
+                                        "query" to "",
+                                        "artistCount" to "0",
+                                        "albumCount" to pageSize.toString(),
+                                        "albumOffset" to off.toString(),
+                                        "songCount" to "0"
+                                    )
+                                )
+                                parseAlbums(s.optJSONObject("searchResult3")?.optJSONArray("album"))
+                            }.getOrDefault(emptyList())
+                        }
+                    }.awaitAll()
+                    var reachedEnd = false
+                    for (batch in waveResults) {
+                        extra.addAll(batch)
+                        if (batch.size < pageSize) reachedEnd = true
+                    }
+                    if (reachedEnd) break
+                    offset += waveOffsets.size * pageSize
+                }
+                extra
+            }
+
+            val dMoreArtists = async {
+                if (rawArtistsPage0.size < pageSize) return@async emptyList<ArtistItem>()
+                val extra = mutableListOf<ArtistItem>()
+                var offset = pageSize
+                while (offset < 3000) {
+                    val batch = runCatching {
+                        val s = getJson(
+                            "search3.view",
+                            mapOf(
+                                "query" to "",
+                                "artistCount" to pageSize.toString(),
+                                "artistOffset" to offset.toString(),
+                                "albumCount" to "0",
+                                "songCount" to "0"
+                            )
+                        )
+                        parseArtists(s.optJSONObject("searchResult3")?.optJSONArray("artist"))
+                    }.getOrDefault(emptyList())
+                    extra.addAll(batch)
+                    if (batch.size < pageSize) break
+                    offset += pageSize
+                }
+                extra
+            }
+
+            val dMoreSongs = async {
+                if (rawSongsPage0.size < pageSize) return@async emptyList<Song>()
+                val extra = mutableListOf<Song>()
+                var offset = pageSize
+                while (offset < 15000) {
+                    val waveOffsets = listOf(offset, offset + pageSize, offset + pageSize * 2).filter { it < 15000 }
+                    val waveResults = waveOffsets.map { off ->
+                        async {
+                            runCatching {
+                                val s = getJson(
+                                    "search3.view",
+                                    mapOf(
+                                        "query" to "",
+                                        "artistCount" to "0",
+                                        "albumCount" to "0",
+                                        "songCount" to pageSize.toString(),
+                                        "songOffset" to off.toString()
+                                    )
+                                )
+                                parseSongs(s.optJSONObject("searchResult3")?.optJSONArray("song"))
+                            }.getOrDefault(emptyList())
+                        }
+                    }.awaitAll()
+                    var reachedEnd = false
+                    for (batch in waveResults) {
+                        extra.addAll(batch)
+                        if (batch.size < pageSize) reachedEnd = true
+                    }
+                    if (reachedEnd) break
+                    offset += waveOffsets.size * pageSize
+                }
+                extra
+            }
+
+            dMoreAlbums.await().filter { isHddItemId(it.id, it.coverArtId) }.forEach { allAlbums[it.id] = it }
+            dMoreArtists.await().filter { isHddItemId(it.id, it.coverArtId) }.forEach { allArtists[it.id] = it }
+            dMoreSongs.await().filter { !it.isOnlineSource || isHddItemId(it.id, it.coverArtId) }.forEach { allSongs[it.id] = it }
+        }
+
+        val hddAlbums = allAlbums.values
             .map { it.copy(name = stripHddPrefix(it.name)) }
             .sortedBy { hddSortKey(it.name) }
 
-        val hddArtists = parseArtists(sr?.optJSONArray("artist"))
-            .filter { isHddItemId(it.id, it.coverArtId) }
-            .distinctBy { it.id }
+        val hddArtists = allArtists.values
             .sortedBy { hddSortKey(it.name) }
 
-        val hddSongs = parseSongs(sr?.optJSONArray("song"))
-            .filter { !it.isOnlineSource || isHddItemId(it.id, it.coverArtId) }
-            .distinctBy { it.id }
+        val hddSongs = allSongs.values
             .map { it.copy(title = stripHddPrefix(it.title), album = stripHddPrefix(it.album)) }
             .sortedBy { hddSortKey(it.title) }
 
