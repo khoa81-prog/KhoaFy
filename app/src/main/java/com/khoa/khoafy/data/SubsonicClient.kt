@@ -266,7 +266,8 @@ class SubsonicClient(val config: ServerConfig) {
         artist: String = "",
         album: String = "",
         durationSec: Int = 0,
-        isOnline: Boolean = true
+        isOnline: Boolean = true,
+        allowKaraoke: Boolean = false
     ): Boolean {
         val rawTitle = title.trim()
         if (rawTitle.isNotEmpty()) {
@@ -328,6 +329,21 @@ class SubsonicClient(val config: ServerConfig) {
         if (movieDramaKeywords.any { combined.contains(it) }) return true
         if (Regex("\\b(tập|tap|episode)\\s*\\d+\\b").containsMatchIn(combined)) return true
 
+        // 2b. Karaoke / Beat / Backing-track channels & videos (unless user explicitly searched for karaoke)
+        if (!allowKaraoke) {
+            val karaokeKeywords = listOf(
+                "kara ", " kara", "[kara", "(kara",
+                "beat chuẩn", "beat chuan", "nhạc beat", "nhac beat",
+                "beat gốc", "beat goc", "beat nam", "beat nữ", "beat nu",
+                "tone nam", "tone nữ", "tone nu", "tông nam", "tông nữ", "tong nam", "tong nu",
+                "song ca karaoke", "phối beat", "phoi beat",
+                "beat bolero", "beat nhạc", "beat nhac",
+                "trọng hiếu karaoke", "âm nhạc karaoke", "am nhac karaoke"
+            )
+            if (karaokeKeywords.any { combined.contains(it) }) return true
+            if (Regex("\\b(karaoke|kara|beat|backing\\s*track|sing\\s*along)\\b").containsMatchIn(combined)) return true
+        }
+
         // 3. Long online video guard (>= 45 min) without explicit music-mix keywords
         if (isOnline && durationSec >= 2700) {
             val musicMixHints = listOf(
@@ -343,14 +359,15 @@ class SubsonicClient(val config: ServerConfig) {
         return false
     }
 
-    private fun isNonMusicSpam(song: Song): Boolean {
+    private fun isNonMusicSpam(song: Song, allowKaraoke: Boolean = false): Boolean {
         if (!song.isOnlineSource) return false
         return isNonMusicTextSpam(
             title = song.title,
             artist = song.artist,
             album = song.album,
             durationSec = song.durationSec,
-            isOnline = true
+            isOnline = true,
+            allowKaraoke = allowKaraoke
         )
     }
 
@@ -731,7 +748,9 @@ class SubsonicClient(val config: ServerConfig) {
         )
         val arr = sub.optJSONObject("searchResult3")?.optJSONArray("song")
         val raw = parseSongs(arr)
-        raw.filterNot { isNonMusicSpam(it) }
+        val qLow = query.lowercase()
+        val wantsKaraoke = qLow.contains("karaoke") || Regex("\\bbeat\\b").containsMatchIn(qLow)
+        raw.filterNot { isNonMusicSpam(it, allowKaraoke = wantsKaraoke) }
     }.getOrDefault(emptyList())
 
     data class LyricsSearchResult(

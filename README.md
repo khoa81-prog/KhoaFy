@@ -1,7 +1,6 @@
-# KhoaFy v1.6.8 (Global Movie / Drama / Short-Drama / Non-Music Spam Blocker)
+# KhoaFy v1.6.9 (Karaoke & Beat Channel Blocker)
 
-## Nâng cấp trong v1.6.8
-- **Bộ lọc chặn triệt để kênh phim, ngôn tình, tổng tài, review phim, truyện đọc & video dài không phải nhạc**:
-  - Chặn toàn bộ các kênh/video phim bộ, phim ngắn, drama (như *POCO PHIM*, *Ghiền Phim Tổng Tài*, *Rạp Phim Ngôn Tình*, *Tổng Tài TV*, *Kẹo Sữa Drama*...) trên cả **Tìm kiếm**, **Trang chủ (Album gần đây / Mới nhất / Ngẫu nhiên)**, **Nghệ sĩ** và **Radio**.
-  - Tự động loại bỏ video online dài từ **45 phút trở lên** không có từ khóa tuyển tập nhạc (giữ nguyên các bản *Liên khúc Bolero*, *Tuyển tập nhạc vàng*, *Nonstop*, *Nhạc phim / OST* thật).
-  - Bỏ cơ chế rơi lại danh sách rác khi toàn bộ kết quả tìm kiếm đều là phim/quảng cáo.
+## Nâng cấp trong v1.6.9
+- **Chặn toàn bộ các kênh và bài Karaoke / Nhạc Beat (`karaoke`, `kara`, `beat`, `tone nam/nữ`, `backing track`, `ÂM NHẠC KARAOKE`...)**:
+  - Tự động loại bỏ sạch các bản karaoke và nhạc beat ở cả **Tìm kiếm**, **Radio**, **Trang chủ** và **Nghệ sĩ** để chỉ giữ lại bản có ca sĩ hát.
+  - Vẫn tự động mở khóa nếu người dùng chủ động gõ chữ `karaoke` hoặc `beat` trong ô tìm kiếm.
