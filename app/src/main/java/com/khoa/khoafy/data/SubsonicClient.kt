@@ -20,6 +20,9 @@ import java.util.concurrent.TimeUnit
 
 class SubsonicClient(val config: ServerConfig) {
 
+    val isAdminUser: Boolean
+        get() = config.username.trim().equals("admin", ignoreCase = true)
+
     private val http: OkHttpClient = AudioCacheManager.sharedOkHttpClient
 
     // Stable salt/token per session so cover art URLs stay identical (ZERO flickering!)
@@ -70,15 +73,32 @@ class SubsonicClient(val config: ServerConfig) {
         return buildUrlMulti(endpoint, extraParams.entries.map { it.key to it.value })
     }
 
-    fun getStreamUrl(songId: String, maxBitRateKbps: Int = 0, isPreload: Boolean = false): String {
+    fun getStreamUrl(
+        songId: String,
+        maxBitRateKbps: Int = 0,
+        isPreload: Boolean = false,
+        forceFormat: String? = null
+    ): String {
         val params = mutableMapOf("id" to songId)
         if (maxBitRateKbps > 0) {
             params["maxBitRate"] = maxBitRateKbps.toString()
+        }
+        if (!forceFormat.isNullOrBlank()) {
+            params["format"] = forceFormat
         }
         if (isPreload) {
             params["preload"] = "1"
         }
         return buildUrl("stream.view", params)
+    }
+
+    fun getStreamUrl(song: Song, maxBitRateKbps: Int = 0, isPreload: Boolean = false): String {
+        return if (song.requiresServerTranscode) {
+            val br = if (maxBitRateKbps > 0) maxBitRateKbps else 320
+            getStreamUrl(song.id, maxBitRateKbps = br, isPreload = isPreload, forceFormat = "mp3")
+        } else {
+            getStreamUrl(song.id, maxBitRateKbps = maxBitRateKbps, isPreload = isPreload)
+        }
     }
 
     fun getCoverArtUrl(coverArtId: String?, size: Int = 600): String? {
@@ -1139,6 +1159,22 @@ class SubsonicClient(val config: ServerConfig) {
     suspend fun deletePlaylist(playlistId: String): Result<Unit> = runCatching {
         getJson("deletePlaylist.view", mapOf("id" to playlistId))
         Unit
+    }
+
+    /**
+     * Admin-only: permanently deletes a local HDD audio file via Mirasonic's /rest/deleteHddSong.view endpoint.
+     */
+    suspend fun deleteHddSong(songId: String, songPath: String = ""): Result<String> = runCatching {
+        if (!isAdminUser) {
+            error("Chỉ tài khoản admin mới có quyền xóa nhạc trên ổ cứng HDD")
+        }
+        val params = mutableMapOf("id" to songId)
+        if (songPath.isNotBlank()) {
+            params["path"] = songPath
+        }
+        val sub = getJson("deleteHddSong.view", params)
+        hddLibraryCache = null
+        sub.optString("message").ifBlank { "Đã xóa bài hát khỏi ổ cứng HDD" }
     }
 
     suspend fun savePlayQueue(songIds: List<String>, currentId: String, positionMs: Long): Boolean = runCatching {

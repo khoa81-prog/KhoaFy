@@ -193,7 +193,10 @@ data class AppStrings(
     val hddLoadingMsg: String,
     val hddEmptyMsg: String,
     val hddNoSearchMatch: String,
-    val hddAllLetters: String
+    val hddAllLetters: String,
+    val menuDeleteFromHdd: String,
+    val deleteHddConfirmTitle: String,
+    val deleteHddConfirmBtn: String
 )
 
 val VietnameseStrings = AppStrings(
@@ -387,7 +390,10 @@ val VietnameseStrings = AppStrings(
     hddLoadingMsg = "Đang tải kho nhạc chất lượng cao từ HDD...",
     hddEmptyMsg = "Chưa tìm thấy kho nhạc nội bộ (HDD) trên máy chủ.",
     hddNoSearchMatch = "Không tìm thấy kết quả nào trong ổ cứng HDD.",
-    hddAllLetters = "Tất cả"
+    hddAllLetters = "Tất cả",
+    menuDeleteFromHdd = "Xóa vĩnh viễn khỏi ổ cứng HDD",
+    deleteHddConfirmTitle = "Xóa nhạc trên ổ cứng HDD?",
+    deleteHddConfirmBtn = "Xóa vĩnh viễn"
 )
 
 val EnglishStrings = AppStrings(
@@ -581,7 +587,10 @@ val EnglishStrings = AppStrings(
     hddLoadingMsg = "Loading Hi-Res library from local HDD...",
     hddEmptyMsg = "No local HDD music found on server.",
     hddNoSearchMatch = "No matching results in local HDD library.",
-    hddAllLetters = "All"
+    hddAllLetters = "All",
+    menuDeleteFromHdd = "Delete permanently from HDD",
+    deleteHddConfirmTitle = "Delete track from HDD?",
+    deleteHddConfirmBtn = "Delete permanently"
 )
 
 val LocalStrings = staticCompositionLocalOf { VietnameseStrings }

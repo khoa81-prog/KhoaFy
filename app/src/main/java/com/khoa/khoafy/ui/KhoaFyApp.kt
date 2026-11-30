@@ -363,10 +363,33 @@ fun CoverArtBox(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     fallbackIcon: ImageVector = Icons.Rounded.MusicNote,
-    fallbackGradient: List<Color> = listOf(Color(0xFF2E3B33), Color(0xFF1A1A1A))
+    fallbackGradient: List<Color> = listOf(Color(0xFF2E3B33), Color(0xFF1A1A1A)),
+    fallbackQuery: String? = null
 ) {
     val context = LocalContext.current
-    if (url.isNullOrBlank()) {
+    val effectiveQuery = remember(fallbackQuery, contentDescription) {
+        val raw = fallbackQuery?.takeIf { it.isNotBlank() }
+            ?: contentDescription?.takeIf {
+                it.isNotBlank() && !it.equals("Cover", true) && !it.equals("Album", true)
+            }
+        raw?.trim().orEmpty()
+    }
+    var primaryFailed by remember(url) { mutableStateOf(url.isNullOrBlank()) }
+    var autoArtUrl by remember(url, effectiveQuery) {
+        mutableStateOf(
+            if (url.isNullOrBlank()) MissingArtworkResolver.peekCached(context, effectiveQuery) else null
+        )
+    }
+
+    LaunchedEffect(primaryFailed, effectiveQuery) {
+        if (primaryFailed && autoArtUrl == null && effectiveQuery.isNotBlank()) {
+            autoArtUrl = MissingArtworkResolver.resolve(context, effectiveQuery)
+        }
+    }
+
+    val activeUrl = if (!primaryFailed && !url.isNullOrBlank()) url else autoArtUrl
+
+    if (activeUrl.isNullOrBlank()) {
         Box(
             modifier = modifier.background(Brush.linearGradient(fallbackGradient)),
             contentAlignment = Alignment.Center
@@ -379,9 +402,9 @@ fun CoverArtBox(
             )
         }
     } else {
-        val request = remember(url) {
+        val request = remember(activeUrl) {
             ImageRequest.Builder(context)
-                .data(url)
+                .data(activeUrl)
                 .crossfade(false)
                 .build()
         }
@@ -390,6 +413,11 @@ fun CoverArtBox(
             contentDescription = contentDescription,
             contentScale = ContentScale.Crop,
             modifier = modifier.background(SpotifySurfaceLight),
+            onError = {
+                if (!primaryFailed) {
+                    primaryFailed = true
+                }
+            },
             error = {
                 Box(
                     modifier = Modifier.fillMaxSize().background(Brush.linearGradient(fallbackGradient)),
@@ -2374,7 +2402,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.7.1", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.7.2", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -2969,6 +2997,8 @@ private fun MainShell(
     var songForPlaylistDialog by remember { mutableStateOf<Song?>(null) }
     var contextMenuSong by remember { mutableStateOf<Song?>(null) }
     var contextMenuQueueIndex by remember { mutableStateOf<Int?>(null) }
+    var pendingDeleteHddSong by remember { mutableStateOf<Song?>(null) }
+    var isDeletingHddSong by remember { mutableStateOf(false) }
 
     // Home & Library Data
     val cacheOwnerKey = "${client.config.url.trim().trimEnd('/')}|${client.config.username.trim().lowercase()}"
@@ -3305,9 +3335,91 @@ private fun MainShell(
                     player.removeQueueAtAndRefill(activeQueueIdx)
                 }
             } else null,
+            onDeleteFromHdd = if (client.isAdminUser && !activeContextSong.isOnlineSource) {
+                {
+                    contextMenuSong = null
+                    contextMenuQueueIndex = null
+                    pendingDeleteHddSong = activeContextSong
+                }
+            } else null,
             onDismiss = {
                 contextMenuSong = null
                 contextMenuQueueIndex = null
+            }
+        )
+    }
+
+    val targetHddDel = pendingDeleteHddSong
+    if (targetHddDel != null) {
+        AlertDialog(
+            onDismissRequest = { if (!isDeletingHddSong) pendingDeleteHddSong = null },
+            containerColor = SpotifySurface,
+            titleContentColor = SpotifyTextPrimary,
+            textContentColor = SpotifyTextPrimary,
+            title = { Text(str.deleteHddConfirmTitle, style = MaterialTheme.typography.titleLarge) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        "${targetHddDel.title} — ${targetHddDel.artist}",
+                        color = SpotifyTextPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp
+                    )
+                    if (targetHddDel.path.isNotBlank()) {
+                        Text(
+                            targetHddDel.path,
+                            color = SpotifyTextSecondary,
+                            fontSize = 11.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        "Tệp âm thanh sẽ bị xóa vĩnh viễn khỏi ổ cứng HDD trên máy chủ (không thể hoàn tác).",
+                        color = Color(0xFFFF8A80),
+                        fontSize = 12.sp
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !isDeletingHddSong,
+                    onClick = {
+                        isDeletingHddSong = true
+                        scope.launch {
+                            val res = client.deleteHddSong(targetHddDel.id, targetHddDel.path)
+                            isDeletingHddSong = false
+                            pendingDeleteHddSong = null
+                            if (res.isSuccess) {
+                                detailSongs = detailSongs.filterNot { it.id == targetHddDel.id }
+                                randomSongs = randomSongs.filterNot { it.id == targetHddDel.id }
+                                losslessSongs = losslessSongs.filterNot { it.id == targetHddDel.id }
+                                toastInfo = (res.getOrNull() ?: "Đã xóa khỏi ổ cứng HDD") to true
+                                toastSeq++
+                                loadAllData()
+                            } else {
+                                toastInfo = (res.exceptionOrNull()?.message ?: "Không xóa được file trên HDD") to false
+                                toastSeq++
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F)),
+                    shape = RoundedCornerShape(20.dp)
+                ) {
+                    if (isDeletingHddSong) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
+                    } else {
+                        Text(str.deleteHddConfirmBtn, color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !isDeletingHddSong,
+                    onClick = { pendingDeleteHddSong = null }
+                ) {
+                    Text(str.cancelLabel, color = SpotifyTextSecondary)
+                }
             }
         )
     }
@@ -6048,7 +6160,8 @@ private fun LibraryTab(
                                             url = client.getCoverArtUrl(al.coverArtId, 200),
                                             contentDescription = al.name,
                                             modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)),
-                                            fallbackIcon = Icons.Rounded.Album
+                                            fallbackIcon = Icons.Rounded.Album,
+                                            fallbackQuery = "${al.artist} ${al.name}"
                                         )
                                         Spacer(Modifier.width(12.dp))
                                         Column(modifier = Modifier.weight(1f)) {
@@ -6814,7 +6927,8 @@ private fun SongRowItem(
         CoverArtBox(
             url = coverUrl,
             contentDescription = song.title,
-            modifier = Modifier.size(52.dp).clip(RoundedCornerShape(6.dp))
+            modifier = Modifier.size(52.dp).clip(RoundedCornerShape(6.dp)),
+            fallbackQuery = "${song.artist} ${song.title}"
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -7139,6 +7253,7 @@ private fun SongContextSheet(
     onGoToAlbum: (() -> Unit)?,
     onGoToArtist: (() -> Unit)?,
     onRemoveFromQueue: (() -> Unit)? = null,
+    onDeleteFromHdd: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val str = LocalStrings.current
@@ -7337,9 +7452,13 @@ private fun SongContextSheet(
                 if (onRemoveFromQueue != null) {
                     add(Triple(Icons.Rounded.DeleteOutline, str.menuRemoveFromQueue, onRemoveFromQueue))
                 }
+                if (onDeleteFromHdd != null) {
+                    add(Triple(Icons.Rounded.DeleteForever, str.menuDeleteFromHdd, onDeleteFromHdd))
+                }
             }
 
             actionRows.forEach { (iconVec, label, action) ->
+                val isDanger = iconVec == Icons.Rounded.DeleteForever
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -7351,13 +7470,17 @@ private fun SongContextSheet(
                     Icon(
                         iconVec,
                         contentDescription = null,
-                        tint = if (iconVec == Icons.Rounded.Favorite) SpotifyGreen else SpotifyTextPrimary,
+                        tint = when {
+                            isDanger -> Color(0xFFFF6B6B)
+                            iconVec == Icons.Rounded.Favorite -> SpotifyGreen
+                            else -> SpotifyTextPrimary
+                        },
                         modifier = Modifier.size(23.dp)
                     )
                     Spacer(Modifier.width(16.dp))
                     Text(
                         label,
-                        color = SpotifyTextPrimary,
+                        color = if (isDanger) Color(0xFFFF6B6B) else SpotifyTextPrimary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium
                     )
