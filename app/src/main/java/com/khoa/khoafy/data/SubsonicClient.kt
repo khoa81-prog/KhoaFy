@@ -256,6 +256,38 @@ class SubsonicClient(val config: ServerConfig) {
         }
     }.getOrDefault(emptyList())
 
+    /**
+     * Filters out commercial audio-shop ads, karaoke hardware reviews, product sales,
+     * and emoji-clickbait spam videos that share a singer's name on YouTube (e.g. "Duy Quang Audio" selling vang số / pin sạc).
+     */
+    private fun isNonMusicSpam(song: Song): Boolean {
+        val rawTitle = song.title.trim()
+        if (rawTitle.isNotEmpty()) {
+            val firstCp = rawTitle.codePointAt(0)
+            if (firstCp >= 0x1F300 || firstCp in 0x2600..0x27BF) return true
+        }
+        val combined = "${rawTitle.lowercase()} ${song.artist.lowercase()} ${song.album.lowercase()}"
+        val adKeywords = listOf(
+            "vang số", "vang so", "vang cơ", "vang co",
+            "dàn karaoke", "dan karaoke", "pin sạc", "pin sac",
+            "khuyến mãi", "khuyen mai", "giá rẻ", "gia re",
+            "mua combo", "combo giá", "combo gia",
+            "hàng chính hãng", "chính hãng", "nhập khẩu",
+            "thiết bị âm thanh", "thiet bi am thanh", "thiết bị",
+            "cục đẩy", "cuc day", "đẩy công suất", "loa kéo", "loa keo",
+            "micro không dây", "micro khong day", "amply", "bàn mixer",
+            "loa sub", "loa full", "báo giá", "thanh lý", "giảm giá", "xả kho",
+            "ship cod", "bảo hành", "test loa", "test mic", "test vang",
+            "chỉnh vang", "hướng dẫn chỉnh", "đập hộp", "mở hộp", "unboxing",
+            "review loa", "so sánh loa", "trăm triệu", "triệu đồng",
+            "cửa hàng", "showroom", "hotline", "zalo", "điện máy",
+            "mua ngay", "giá tốt", "lắp đặt dàn", "duy quang audio"
+        )
+        if (adKeywords.any { combined.contains(it) }) return true
+        if (Regex("\\b0[35789]\\d{7,8}\\b").containsMatchIn(combined)) return true
+        return false
+    }
+
     private fun songMatchesArtist(song: Song, targetArtist: String): Boolean {
         val target = targetArtist.trim().lowercase()
         if (target.isBlank()) return true
@@ -297,11 +329,11 @@ class SubsonicClient(val config: ServerConfig) {
                 }.getOrDefault(emptyList())
             }.orEmpty()
             topTracks.forEach { s ->
-                if (songMatchesArtist(s, artistName)) collected[s.id] = s
+                if (!isNonMusicSpam(s) && songMatchesArtist(s, artistName)) collected[s.id] = s
             }
-            // If strict match filtered too aggressively but server returned tracks, keep them
+            // If strict match filtered too aggressively but server returned tracks, keep clean ones
             if (collected.isEmpty() && topTracks.isNotEmpty()) {
-                topTracks.forEach { collected[it.id] = it }
+                topTracks.filterNot { isNonMusicSpam(it) }.forEach { collected[it.id] = it }
             }
         }
 
@@ -335,7 +367,7 @@ class SubsonicClient(val config: ServerConfig) {
                 }
 
                 (dAlbums.await() + dSearch.await()).forEach { s ->
-                    if (songMatchesArtist(s, artistName)) {
+                    if (!isNonMusicSpam(s) && songMatchesArtist(s, artistName)) {
                         collected[s.id] = s
                     }
                 }
@@ -475,7 +507,7 @@ class SubsonicClient(val config: ServerConfig) {
                 s.id != seed.id &&
                     normTitle(s.title) != seedTitleNorm &&
                     songMatchesArtist(s, seedArtistClean) &&
-                    !isSpammyEmojiTitle(s.title)
+                    !isNonMusicSpam(s)
             }
         }
 
@@ -528,7 +560,7 @@ class SubsonicClient(val config: ServerConfig) {
             if (tNorm in seenTitles) return@forEach
             val isSameArtist = hasValidArtist && songMatchesArtist(s, seedArtistClean)
             if (isSameArtist) {
-                if (!isSpammyEmojiTitle(s.title)) {
+                if (!isNonMusicSpam(s)) {
                     seenTitles.add(tNorm)
                     artistPool.add(s)
                 }
@@ -536,7 +568,7 @@ class SubsonicClient(val config: ServerConfig) {
             }
             val aKey = s.artist.trim().lowercase()
             if (aKey in hijackerArtists) return@forEach
-            if (isSpammyEmojiTitle(s.title)) return@forEach
+            if (isNonMusicSpam(s)) return@forEach
             val curCnt = perArtistCap[aKey] ?: 0
             if (curCnt >= 2) return@forEach
             perArtistCap[aKey] = curCnt + 1
@@ -551,7 +583,7 @@ class SubsonicClient(val config: ServerConfig) {
             }.orEmpty()
             extra.forEach { s ->
                 val tNorm = normTitle(s.title)
-                if (s.id != seed.id && tNorm !in seenTitles && !isSpammyEmojiTitle(s.title)) {
+                if (s.id != seed.id && tNorm !in seenTitles && !isNonMusicSpam(s)) {
                     seenTitles.add(tNorm)
                     if (songMatchesArtist(s, seedArtistClean)) {
                         artistPool.add(s)
@@ -607,7 +639,9 @@ class SubsonicClient(val config: ServerConfig) {
             )
         )
         val arr = sub.optJSONObject("searchResult3")?.optJSONArray("song")
-        parseSongs(arr)
+        val raw = parseSongs(arr)
+        val clean = raw.filterNot { isNonMusicSpam(it) }
+        clean.ifEmpty { raw }
     }.getOrDefault(emptyList())
 
     data class LyricsSearchResult(

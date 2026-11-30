@@ -1,9 +1,8 @@
-# KhoaFy v1.6.4 (PlayQueue Sync Toggle Default OFF + Anti-Spam Smart Radio)
+# KhoaFy v1.6.5 (Custom K-Headphone Logo + Anti-Commercial Ad Spam Filter)
 
-## Nâng cấp trong v1.6.4
-- **Công tắc bật/tắt `Đồng bộ hàng chờ` (Mặc định TẮT)**:
-  - Thêm công tắc bật/tắt trực tiếp trong **Cài đặt → Phát nhạc**. Mặc định để **Tắt** để không tự đồng bộ và không hiện thẻ nhắc *Tiếp tục nghe từ thiết bị khác* gây phiền. Khi cần chỉ việc gạt bật lại.
-- **Sửa thuật toán Radio thông minh cho mục `Đã phát gần đây` & `Radio bài hát` (Chống spam rác YouTube)**:
-  - Bấm bài hát trong **Đã phát gần đây** luôn tự động khởi chạy Radio đúng gu bài đó.
-  - Tự động phát hiện và loại bỏ các kênh rác / nhạc AI spam chiếm hàng chờ (khi 1 nghệ sĩ lạ chiếm ≥ 30% danh sách hoặc tiêu đề gắn emoji spam), giới hạn tối đa **2 bài / mỗi nghệ sĩ tương tự**.
-  - Trộn mượt ~45% bài hay nhất của chính ca sĩ gốc (`getTopSongs.view`) xen kẽ ~55% các nghệ sĩ tương tự sạch để giữ trọn mạch cảm xúc của bài đang nghe.
+## Nâng cấp trong v1.6.5
+- **Thay App Icon bằng logo tự thiết kế (Tai nghe + Nốt nhạc chữ K)**:
+  - Tách nền trong suốt sắc nét từ logo gốc (`ic_khoafy_logo_fg.png`), căn chỉnh chuẩn tỷ lệ vùng an toàn Adaptive Icon (`256px` trên khung `432x432px`) để hiển thị cân đối, không bị cắt mép trên điện thoại, Android Auto và màn hình xe BYD M6.
+  - Nền Adaptive Icon khớp chuẩn mã màu xanh cổ vịt gốc `#2D5453`, hỗ trợ luôn Themed Icon Android 13+ và biểu tượng nhỏ trên Android Auto.
+- **Bộ lọc chặn video quảng cáo / bán thiết bị âm thanh (`isNonMusicSpam`)**:
+  - Loại bỏ triệt để các video rác trùng tên ca sĩ trên YouTube (như kênh *Duy Quang Audio* quảng cáo *vang số*, *dàn karaoke*, *pin sạc*, *combo giá rẻ khuyến mãi*, *hàng chính hãng*, *số điện thoại bán hàng*...) trên cả **Radio**, **Trang Nghệ sĩ** và **Tìm kiếm**.

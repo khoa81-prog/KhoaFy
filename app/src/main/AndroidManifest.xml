@@ -30,7 +30,7 @@
             android:resource="@xml/automotive_app_desc" />
         <meta-data
             android:name="com.google.android.gms.car.notification.SmallIcon"
-            android:resource="@drawable/ic_launcher_monochrome" />
+            android:resource="@drawable/ic_khoafy_logo_fg" />
 
         <activity
             android:name=".MainActivity"
