@@ -77,6 +77,8 @@ class PlayerStateHolder(
                 instance ?: PlayerStateHolder(context.applicationContext, prefs).also { instance = it }
             }
         }
+
+        fun peekInstance(): PlayerStateHolder? = instance
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var controller: MediaController? = null
@@ -84,6 +86,53 @@ class PlayerStateHolder(
     private var queueSongs: MutableList<Song> = mutableListOf()
 
     private val dlnaManager = DlnaManager(context)
+    private val castNotificationManager = RemoteCastNotificationManager(
+        context = context,
+        onPlayPause = { togglePlayPause() },
+        onNext = { next() },
+        onPrevious = { previous() },
+        onSeekTo = { pos -> seekTo(pos) },
+        onStopCast = { disconnectRemotePlayback() }
+    )
+
+    private fun refreshCastNotificationArtwork(client: SubsonicClient, song: Song) {
+        scope.launch {
+            val bytes = client.fetchCoverArtBytes(song.coverArtId)
+            val bmp = if (bytes != null && bytes.isNotEmpty()) {
+                withContext(Dispatchers.Default) {
+                    runCatching { android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
+                }
+            } else null
+            val st = _state.value
+            if (isRemoteCasting() && st.currentSong?.id == song.id) {
+                castNotificationManager.updateArtwork(
+                    songId = song.id,
+                    bitmap = bmp,
+                    song = st.currentSong,
+                    deviceName = st.castDeviceName,
+                    isPlaying = st.isPlaying,
+                    positionMs = st.positionMs,
+                    durationMs = st.durationMs
+                )
+            }
+        }
+    }
+
+    private fun syncCastNotification(force: Boolean = false) {
+        val st = _state.value
+        if (isRemoteCasting() && st.currentSong != null && !st.castDeviceName.isNullOrBlank()) {
+            castNotificationManager.update(
+                song = st.currentSong,
+                deviceName = st.castDeviceName,
+                isPlaying = st.isPlaying,
+                positionMs = st.positionMs,
+                durationMs = st.durationMs,
+                forceNotify = force
+            )
+        } else {
+            castNotificationManager.dismiss()
+        }
+    }
     private var dlnaWasPlaying = false
     private var dlnaAutoAdvanceLock = false
     private var lastQueueSyncMs = 0L
@@ -168,6 +217,7 @@ class PlayerStateHolder(
                         positionMs = pos,
                         durationMs = dur.coerceAtLeast(0L)
                     )
+                    syncCastNotification()
 
                     if (transport == "PLAYING") {
                         dlnaWasPlaying = true
@@ -192,6 +242,7 @@ class PlayerStateHolder(
                         positionMs = pos,
                         durationMs = dur.coerceAtLeast(0L)
                     )
+                    syncCastNotification()
                     val idleReason = remote.idleReason
                     if (remote.playerState == MediaStatus.PLAYER_STATE_IDLE &&
                         idleReason == MediaStatus.IDLE_REASON_FINISHED &&
@@ -708,6 +759,7 @@ class PlayerStateHolder(
                 castContext?.sessionManager?.endCurrentSession(true)
             } catch (_: Throwable) {
             }
+            castNotificationManager.dismiss()
             _state.value = _state.value.copy(
                 activeDlnaDevice = null,
                 castDeviceName = null
@@ -786,6 +838,8 @@ class PlayerStateHolder(
             coverUrl = client.getCoverArtUrl(song.coverArtId, 600),
             mimeType = mime
         )
+        syncCastNotification(force = true)
+        refreshCastNotificationArtwork(client, song)
     }
 
     // --- Google Cast Helpers ---
@@ -836,6 +890,7 @@ class PlayerStateHolder(
             ?: _state.value.positionMs
         castSession = null
         if (_state.value.activeDlnaDevice == null) {
+            castNotificationManager.dismiss()
             _state.value = _state.value.copy(castDeviceName = null)
             val idx = _state.value.currentIndex
             val client = activeClient
@@ -870,6 +925,8 @@ class PlayerStateHolder(
 
         castAutoAdvanceLock = false
         remote.load(loadReq)
+        syncCastNotification(force = true)
+        refreshCastNotificationArtwork(client, song)
     }
 
     // --- Local Media3 Playback (Synchronous Bitmap Embedding for DUDU Launcher) ---
@@ -1383,6 +1440,7 @@ class PlayerStateHolder(
         preloadJob?.cancel()
         radioJob?.cancel()
         AudioCacheManager.cancelActivePreload()
+        castNotificationManager.dismiss()
         controller?.release()
         controller = null
     }
