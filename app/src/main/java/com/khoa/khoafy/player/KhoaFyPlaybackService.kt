@@ -103,10 +103,9 @@ class KhoaFyPlaybackService : MediaLibraryService() {
 
         if (includeUri) {
             val bitrate = PrefsStore(applicationContext).loadSettings().maxBitRateKbps
-            val effBitrate = if (song.requiresServerTranscode && bitrate == 0) 320 else bitrate
             builder
-                .setUri(client.getStreamUrl(song, bitrate))
-                .setCustomCacheKey(AudioCacheManager.cacheKey(song.id, effBitrate))
+                .setUri(client.getStreamUrl(song.id, bitrate))
+                .setCustomCacheKey(AudioCacheManager.cacheKey(song.id, bitrate))
         }
         return builder.build()
     }

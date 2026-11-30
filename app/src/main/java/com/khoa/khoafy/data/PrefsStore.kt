@@ -252,6 +252,55 @@ class PrefsStore(context: Context) {
         }
     }
 
+    // --- Instant 0ms Persistent Disk Cache for Local HDD Library ---
+    private val hddCacheFile: File
+        get() = File(appContext.cacheDir, "khoafy_hdd_cache_${currentUserKey()}.json")
+
+    fun saveHddCache(ownerKey: String, data: HddLibraryData) {
+        runCatching {
+            val root = JSONObject().apply {
+                put("owner", ownerKey)
+                put("savedAt", System.currentTimeMillis())
+                put("albums", encodeAlbums(data.albums))
+                put("artists", encodeArtists(data.artists))
+                put("songs", encodeSongs(data.songs))
+            }
+            hddCacheFile.writeText(root.toString())
+        }
+    }
+
+    fun loadHddCache(expectedOwnerKey: String): Pair<Long, HddLibraryData>? {
+        return runCatching {
+            if (!hddCacheFile.exists()) return null
+            val raw = hddCacheFile.readText()
+            if (raw.isBlank()) return null
+            val root = JSONObject(raw)
+            if (root.optString("owner", "") != expectedOwnerKey) return null
+            val savedAt = root.optLong("savedAt", 0L)
+            val data = HddLibraryData(
+                albums = decodeAlbums(root.optJSONArray("albums")),
+                artists = decodeArtists(root.optJSONArray("artists")),
+                songs = decodeSongs(root.optJSONArray("songs"))
+            )
+            if (data.albums.isEmpty() && data.songs.isEmpty()) null else (savedAt to data)
+        }.getOrNull()
+    }
+
+    fun removeSongFromHddCache(ownerKey: String, songId: String) {
+        runCatching {
+            val existing = loadHddCache(ownerKey) ?: return
+            val (_, data) = existing
+            val updated = data.copy(songs = data.songs.filterNot { it.id == songId })
+            saveHddCache(ownerKey, updated)
+        }
+    }
+
+    fun clearHddCache() {
+        runCatching {
+            if (hddCacheFile.exists()) hddCacheFile.delete()
+        }
+    }
+
     private fun encodeSongs(list: List<Song>): JSONArray = JSONArray().apply {
         list.forEach { s ->
             put(JSONObject().apply {

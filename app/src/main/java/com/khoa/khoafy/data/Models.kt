@@ -121,20 +121,6 @@ data class Song(
             return false
         }
 
-    /**
-     * Formats that Android ExoPlayer/Media3 cannot decode natively (e.g. Monkey's Audio .APE, WavPack .WV, DSD .DSF/.DFF, .WMA).
-     * Requesting server-side transcode (format=mp3, 320kbps) from Navidrome makes them play seamlessly on Phone, Car & DLNA/Cast.
-     */
-    val requiresServerTranscode: Boolean
-        get() {
-            val fmt = normalizedFormat
-            if (fmt in setOf("APE", "WMA", "WV", "DSF", "DFF", "TAK", "MPC", "AIF", "AIFF")) return true
-            val lowPath = path.lowercase()
-            return lowPath.endsWith(".ape") || lowPath.endsWith(".wma") || lowPath.endsWith(".wv") ||
-                lowPath.endsWith(".dsf") || lowPath.endsWith(".dff") || lowPath.endsWith(".tak") ||
-                lowPath.endsWith(".mpc") || lowPath.endsWith(".aif") || lowPath.endsWith(".aiff")
-        }
-
     val isOnlineSource: Boolean
         get() {
             val lowId = id.trim().lowercase()

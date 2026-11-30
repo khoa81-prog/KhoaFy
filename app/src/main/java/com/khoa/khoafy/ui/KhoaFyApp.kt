@@ -363,33 +363,10 @@ fun CoverArtBox(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     fallbackIcon: ImageVector = Icons.Rounded.MusicNote,
-    fallbackGradient: List<Color> = listOf(Color(0xFF2E3B33), Color(0xFF1A1A1A)),
-    fallbackQuery: String? = null
+    fallbackGradient: List<Color> = listOf(Color(0xFF2E3B33), Color(0xFF1A1A1A))
 ) {
     val context = LocalContext.current
-    val effectiveQuery = remember(fallbackQuery, contentDescription) {
-        val raw = fallbackQuery?.takeIf { it.isNotBlank() }
-            ?: contentDescription?.takeIf {
-                it.isNotBlank() && !it.equals("Cover", true) && !it.equals("Album", true)
-            }
-        raw?.trim().orEmpty()
-    }
-    var primaryFailed by remember(url) { mutableStateOf(url.isNullOrBlank()) }
-    var autoArtUrl by remember(url, effectiveQuery) {
-        mutableStateOf(
-            if (url.isNullOrBlank()) MissingArtworkResolver.peekCached(context, effectiveQuery) else null
-        )
-    }
-
-    LaunchedEffect(primaryFailed, effectiveQuery) {
-        if (primaryFailed && autoArtUrl == null && effectiveQuery.isNotBlank()) {
-            autoArtUrl = MissingArtworkResolver.resolve(context, effectiveQuery)
-        }
-    }
-
-    val activeUrl = if (!primaryFailed && !url.isNullOrBlank()) url else autoArtUrl
-
-    if (activeUrl.isNullOrBlank()) {
+    if (url.isNullOrBlank()) {
         Box(
             modifier = modifier.background(Brush.linearGradient(fallbackGradient)),
             contentAlignment = Alignment.Center
@@ -402,9 +379,9 @@ fun CoverArtBox(
             )
         }
     } else {
-        val request = remember(activeUrl) {
+        val request = remember(url) {
             ImageRequest.Builder(context)
-                .data(activeUrl)
+                .data(url)
                 .crossfade(false)
                 .build()
         }
@@ -413,11 +390,6 @@ fun CoverArtBox(
             contentDescription = contentDescription,
             contentScale = ContentScale.Crop,
             modifier = modifier.background(SpotifySurfaceLight),
-            onError = {
-                if (!primaryFailed) {
-                    primaryFailed = true
-                }
-            },
             error = {
                 Box(
                     modifier = Modifier.fillMaxSize().background(Brush.linearGradient(fallbackGradient)),
@@ -2217,6 +2189,7 @@ fun SettingsScreen(
                                 AudioCacheManager.clearAudioCache(ctx)
                                 player.clearDownloadedFlags()
                                 client.clearArtCache()
+                                prefs.clearHddCache()
                                 audioCacheMb = AudioCacheManager.getCacheSizeBytes(ctx) / (1024.0 * 1024.0)
                                 cacheClearedMsg = str.cacheClearedText
                             },
@@ -3393,7 +3366,10 @@ private fun MainShell(
                             if (res.isSuccess) {
                                 detailSongs = detailSongs.filterNot { it.id == targetHddDel.id }
                                 randomSongs = randomSongs.filterNot { it.id == targetHddDel.id }
-                                losslessSongs = losslessSongs.filterNot { it.id == targetHddDel.id }
+                                selfHostedLosslessSongs = selfHostedLosslessSongs.filterNot { it.id == targetHddDel.id }
+                                withContext(Dispatchers.IO) {
+                                    prefs.removeSongFromHddCache(cacheOwnerKey, targetHddDel.id)
+                                }
                                 toastInfo = (res.getOrNull() ?: "Đã xóa khỏi ổ cứng HDD") to true
                                 toastSeq++
                                 loadAllData()
@@ -3765,6 +3741,7 @@ private fun MainShell(
                         )
                         NavTab.LIBRARY -> LibraryTab(
                             client = client,
+                            prefs = prefs,
                             playlists = visiblePlaylists,
                             starredData = starredData,
                             downloadedSongs = playbackState.downloadedSongs,
@@ -5735,7 +5712,15 @@ private fun SearchTab(
 }
 
 private fun normalizeVnSearch(raw: String): String {
-    val clean = raw.lowercase().replace('đ', 'd')
+    val clean = raw.lowercase().replace('đ', 'd').trim()
+    var hasNonAscii = false
+    for (i in 0 until clean.length) {
+        if (clean[i].code > 127) {
+            hasNonAscii = true
+            break
+        }
+    }
+    if (!hasNonAscii) return clean
     val nfd = java.text.Normalizer.normalize(clean, java.text.Normalizer.Form.NFD)
     return nfd.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "").trim()
 }
@@ -5746,9 +5731,16 @@ private fun alphabetBucketFor(name: String): String {
     return if (ch.isLetter()) ch.uppercaseChar().toString() else "#"
 }
 
+private data class HddSearchResults(
+    val albums: List<AlbumItem> = emptyList(),
+    val artists: List<ArtistItem> = emptyList(),
+    val songs: List<Song> = emptyList()
+)
+
 @Composable
 private fun LibraryTab(
     client: SubsonicClient,
+    prefs: PrefsStore,
     playlists: List<PlaylistItem>,
     starredData: StarredData,
     downloadedSongs: List<Song> = emptyList(),
@@ -5769,16 +5761,66 @@ private fun LibraryTab(
     val libScope = rememberCoroutineScope()
     var filter by remember { mutableStateOf(LibraryFilter.PLAYLISTS) }
     var pendingDeletePlaylist by remember { mutableStateOf<PlaylistItem?>(null) }
-    var hddLibrary by remember { mutableStateOf<HddLibraryData?>(null) }
+    val hddOwnerKey = remember(client.config.url, client.config.username) {
+        "${client.config.url.trim().trimEnd('/')}|${client.config.username.trim().lowercase()}"
+    }
+    var hddLibrary by remember(hddOwnerKey) { mutableStateOf<HddLibraryData?>(null) }
     var loadingHdd by remember { mutableStateOf(false) }
     var hddQuery by remember { mutableStateOf("") }
     var hddSelectedLetter by remember { mutableStateOf<String?>(null) }
+    var hddSearchResults by remember { mutableStateOf(HddSearchResults()) }
 
-    LaunchedEffect(filter) {
+    LaunchedEffect(filter, hddOwnerKey) {
         if (filter == LibraryFilter.HDD_LOSSLESS && hddLibrary == null && !loadingHdd) {
             loadingHdd = true
-            hddLibrary = client.getHddLibrary(forceRefresh = false)
+            val diskCached = withContext(Dispatchers.IO) {
+                prefs.loadHddCache(hddOwnerKey)
+            }
+            if (diskCached != null) {
+                val (savedAt, cachedData) = diskCached
+                hddLibrary = cachedData
+                val isStale = (System.currentTimeMillis() - savedAt) > 6 * 60 * 60 * 1000L
+                if (isStale) {
+                    val fresh = client.getHddLibrary(forceRefresh = true)
+                    if (fresh.albums.isNotEmpty() || fresh.songs.isNotEmpty()) {
+                        hddLibrary = fresh
+                        withContext(Dispatchers.IO) {
+                            prefs.saveHddCache(hddOwnerKey, fresh)
+                        }
+                    }
+                }
+            } else {
+                val fresh = client.getHddLibrary(forceRefresh = false)
+                hddLibrary = fresh
+                if (fresh.albums.isNotEmpty() || fresh.songs.isNotEmpty()) {
+                    withContext(Dispatchers.IO) {
+                        prefs.saveHddCache(hddOwnerKey, fresh)
+                    }
+                }
+            }
             loadingHdd = false
+        }
+    }
+
+    LaunchedEffect(hddLibrary, hddQuery) {
+        val data = hddLibrary
+        val qNorm = normalizeVnSearch(hddQuery)
+        if (data == null || qNorm.isBlank()) {
+            hddSearchResults = HddSearchResults()
+            return@LaunchedEffect
+        }
+        delay(120)
+        hddSearchResults = withContext(Dispatchers.Default) {
+            val qTokens = qNorm.split(Regex("\\s+")).filter { it.isNotBlank() }
+            fun matchesAll(vararg fields: String): Boolean {
+                val hay = normalizeVnSearch(fields.joinToString(" "))
+                return qTokens.all { hay.contains(it) }
+            }
+            HddSearchResults(
+                albums = data.albums.filter { matchesAll(it.name, it.artist) },
+                artists = data.artists.filter { matchesAll(it.name) },
+                songs = data.songs.filter { matchesAll(it.title, it.artist, it.album) }
+            )
         }
     }
 
@@ -6012,7 +6054,13 @@ private fun LibraryTab(
                                 if (!loadingHdd) {
                                     libScope.launch {
                                         loadingHdd = true
-                                        hddLibrary = client.getHddLibrary(forceRefresh = true)
+                                        val fresh = client.getHddLibrary(forceRefresh = true)
+                                        hddLibrary = fresh
+                                        if (fresh.albums.isNotEmpty() || fresh.songs.isNotEmpty()) {
+                                            withContext(Dispatchers.IO) {
+                                                prefs.saveHddCache(hddOwnerKey, fresh)
+                                            }
+                                        }
                                         loadingHdd = false
                                     }
                                 }
@@ -6063,11 +6111,14 @@ private fun LibraryTab(
                 } else {
                     val qNorm = normalizeVnSearch(hddQuery)
                     if (qNorm.isBlank()) {
-                        // Browse ALL HDD Albums alphabetically A -> Z with quick-jump letter bar
-                        val letterGroups = hddData.albums.groupBy { alphabetBucketFor(it.name) }
-                        val availableLetters = letterGroups.keys.sortedWith(
-                            compareBy<String> { if (it == "#") 1 else 0 }.thenBy { it }
-                        )
+                        // Browse ALL HDD Albums alphabetically A -> Z (memoized for lag-free scrolling)
+                        val (letterGroups, availableLetters) = remember(hddData) {
+                            val groups = hddData.albums.groupBy { alphabetBucketFor(it.name) }
+                            val letters = groups.keys.sortedWith(
+                                compareBy<String> { if (it == "#") 1 else 0 }.thenBy { it }
+                            )
+                            groups to letters
+                        }
 
                         item(key = "hdd_stats_and_az") {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -6160,8 +6211,7 @@ private fun LibraryTab(
                                             url = client.getCoverArtUrl(al.coverArtId, 200),
                                             contentDescription = al.name,
                                             modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)),
-                                            fallbackIcon = Icons.Rounded.Album,
-                                            fallbackQuery = "${al.artist} ${al.name}"
+                                            fallbackIcon = Icons.Rounded.Album
                                         )
                                         Spacer(Modifier.width(12.dp))
                                         Column(modifier = Modifier.weight(1f)) {
@@ -6207,16 +6257,9 @@ private fun LibraryTab(
                             }
                         }
                     } else {
-                        // Local-only instant search strictly inside HDD (Albums + Artists + Songs)
-                        val qTokens = qNorm.split(Regex("\\s+")).filter { it.isNotBlank() }
-                        fun matchesAll(vararg fields: String): Boolean {
-                            val hay = normalizeVnSearch(fields.joinToString(" "))
-                            return qTokens.all { hay.contains(it) }
-                        }
-
-                        val matchedAlbums = hddData.albums.filter { matchesAll(it.name, it.artist) }
-                        val matchedArtists = hddData.artists.filter { matchesAll(it.name) }
-                        val matchedSongs = hddData.songs.filter { matchesAll(it.title, it.artist, it.album) }
+                        val matchedAlbums = hddSearchResults.albums
+                        val matchedArtists = hddSearchResults.artists
+                        val matchedSongs = hddSearchResults.songs
 
                         if (matchedAlbums.isEmpty() && matchedArtists.isEmpty() && matchedSongs.isEmpty()) {
                             item(key = "hdd_no_match") {
@@ -6927,8 +6970,7 @@ private fun SongRowItem(
         CoverArtBox(
             url = coverUrl,
             contentDescription = song.title,
-            modifier = Modifier.size(52.dp).clip(RoundedCornerShape(6.dp)),
-            fallbackQuery = "${song.artist} ${song.title}"
+            modifier = Modifier.size(52.dp).clip(RoundedCornerShape(6.dp))
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {

@@ -73,32 +73,15 @@ class SubsonicClient(val config: ServerConfig) {
         return buildUrlMulti(endpoint, extraParams.entries.map { it.key to it.value })
     }
 
-    fun getStreamUrl(
-        songId: String,
-        maxBitRateKbps: Int = 0,
-        isPreload: Boolean = false,
-        forceFormat: String? = null
-    ): String {
+    fun getStreamUrl(songId: String, maxBitRateKbps: Int = 0, isPreload: Boolean = false): String {
         val params = mutableMapOf("id" to songId)
         if (maxBitRateKbps > 0) {
             params["maxBitRate"] = maxBitRateKbps.toString()
-        }
-        if (!forceFormat.isNullOrBlank()) {
-            params["format"] = forceFormat
         }
         if (isPreload) {
             params["preload"] = "1"
         }
         return buildUrl("stream.view", params)
-    }
-
-    fun getStreamUrl(song: Song, maxBitRateKbps: Int = 0, isPreload: Boolean = false): String {
-        return if (song.requiresServerTranscode) {
-            val br = if (maxBitRateKbps > 0) maxBitRateKbps else 320
-            getStreamUrl(song.id, maxBitRateKbps = br, isPreload = isPreload, forceFormat = "mp3")
-        } else {
-            getStreamUrl(song.id, maxBitRateKbps = maxBitRateKbps, isPreload = isPreload)
-        }
     }
 
     fun getCoverArtUrl(coverArtId: String?, size: Int = 600): String? {
@@ -227,7 +210,15 @@ class SubsonicClient(val config: ServerConfig) {
         raw.replace(Regex("^\\s*\\[HDD\\]\\s*", RegexOption.IGNORE_CASE), "").trim()
 
     private fun hddSortKey(raw: String): String {
-        val clean = stripHddPrefix(raw).lowercase().replace('đ', 'd')
+        val clean = stripHddPrefix(raw).lowercase().replace('đ', 'd').trim()
+        var hasNonAscii = false
+        for (i in 0 until clean.length) {
+            if (clean[i].code > 127) {
+                hasNonAscii = true
+                break
+            }
+        }
+        if (!hasNonAscii) return clean
         val norm = java.text.Normalizer.normalize(clean, java.text.Normalizer.Form.NFD)
         return norm.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "").trim()
     }
@@ -243,7 +234,7 @@ class SubsonicClient(val config: ServerConfig) {
      * using an empty search3 query (bypasses YouTube completely), sorted alphabetically A-Z by album name.
      * Cached in RAM for 15 minutes for instant 0ms tab switching and local-only search.
      */
-    suspend fun getHddLibrary(forceRefresh: Boolean = false): HddLibraryData = runCatching {
+    suspend fun getHddLibrary(forceRefresh: Boolean = false): HddLibraryData = withContext(Dispatchers.Default) { runCatching {
         val now = System.currentTimeMillis()
         if (!forceRefresh) {
             hddLibraryCache?.let { (ts, cached) ->
@@ -430,7 +421,7 @@ class SubsonicClient(val config: ServerConfig) {
             hddLibraryCache = now to data
         }
         data
-    }.getOrDefault(HddLibraryData())
+    }.getOrDefault(HddLibraryData()) }
 
     suspend fun getAlbumList(type: String, size: Int = 15): List<AlbumItem> = runCatching {
         val sub = getJson("getAlbumList2.view", mapOf("type" to type, "size" to size.toString()))

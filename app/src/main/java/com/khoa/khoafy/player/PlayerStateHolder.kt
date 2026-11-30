@@ -379,9 +379,8 @@ class PlayerStateHolder(
             downloadingSongIds = _state.value.downloadingSongIds + song.id
         )
         val bitrate = _state.value.settings.maxBitRateKbps
-        val effBitrate = if (song.requiresServerTranscode && bitrate == 0) 320 else bitrate
-        val url = client.getStreamUrl(song, bitrate)
-        val key = AudioCacheManager.cacheKey(song.id, effBitrate)
+        val url = client.getStreamUrl(song.id, bitrate)
+        val key = AudioCacheManager.cacheKey(song.id, bitrate)
         scope.launch {
             val ok = AudioCacheManager.downloadFullTrack(context, url, key)
             if (ok) {
@@ -412,9 +411,8 @@ class PlayerStateHolder(
             val bitrate = _state.value.settings.maxBitRateKbps
             for (s in toDownload) {
                 _state.value = _state.value.copy(downloadingSongIds = _state.value.downloadingSongIds + s.id)
-                val effBitrate = if (s.requiresServerTranscode && bitrate == 0) 320 else bitrate
-                val url = client.getStreamUrl(s, bitrate)
-                val key = AudioCacheManager.cacheKey(s.id, effBitrate)
+                val url = client.getStreamUrl(s.id, bitrate)
+                val key = AudioCacheManager.cacheKey(s.id, bitrate)
                 val ok = AudioCacheManager.downloadFullTrack(context, url, key)
                 if (ok) {
                     successCount++
@@ -779,15 +777,14 @@ class PlayerStateHolder(
             "WAV" -> "audio/wav"
             else -> "audio/mp4"
         }
-        val dlnaMime = if (song.requiresServerTranscode) "audio/mpeg" else mime
         dlnaManager.playUri(
             device = device,
-            streamUrl = client.getStreamUrl(song, _state.value.settings.maxBitRateKbps),
+            streamUrl = client.getStreamUrl(song.id, _state.value.settings.maxBitRateKbps),
             title = song.title,
             artist = song.artist,
             album = song.album.ifBlank { song.artist },
             coverUrl = client.getCoverArtUrl(song.coverArtId, 600),
-            mimeType = dlnaMime
+            mimeType = mime
         )
     }
 
@@ -858,8 +855,8 @@ class PlayerStateHolder(
                 addImage(WebImage(Uri.parse(url)))
             }
         }
-        val mime = if (song.requiresServerTranscode) "audio/mpeg" else (song.contentType.takeIf { it.isNotBlank() } ?: "audio/mp4")
-        val mediaInfo = MediaInfo.Builder(client.getStreamUrl(song, _state.value.settings.maxBitRateKbps))
+        val mime = song.contentType.takeIf { it.isNotBlank() } ?: "audio/mp4"
+        val mediaInfo = MediaInfo.Builder(client.getStreamUrl(song.id, _state.value.settings.maxBitRateKbps))
             .setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)
             .setContentType(mime)
             .setMetadata(metadata)
@@ -1192,11 +1189,10 @@ class PlayerStateHolder(
         val bitrate = _state.value.settings.maxBitRateKbps
         val targets = upcomingIndices.mapNotNull { idx ->
             val song = queueSongs.getOrNull(idx) ?: return@mapNotNull null
-            val effBitrate = if (song.requiresServerTranscode && bitrate == 0) 320 else bitrate
             Triple(
-                client.getStreamUrl(song, bitrate, isPreload = true),
-                AudioCacheManager.cacheKey(song.id, effBitrate),
-                song.isLossless && !song.requiresServerTranscode && bitrate == 0
+                client.getStreamUrl(song.id, bitrate, isPreload = true),
+                AudioCacheManager.cacheKey(song.id, bitrate),
+                song.isLossless && bitrate == 0
             )
         }
 
@@ -1288,11 +1284,10 @@ class PlayerStateHolder(
         }
 
         val bitrate = _state.value.settings.maxBitRateKbps
-        val effBitrate = if (song.requiresServerTranscode && bitrate == 0) 320 else bitrate
         return MediaItem.Builder()
             .setMediaId(song.id)
-            .setUri(client.getStreamUrl(song, bitrate))
-            .setCustomCacheKey(AudioCacheManager.cacheKey(song.id, effBitrate))
+            .setUri(client.getStreamUrl(song.id, bitrate))
+            .setCustomCacheKey(AudioCacheManager.cacheKey(song.id, bitrate))
             .setMediaMetadata(metaBuilder.build())
             .build()
     }
