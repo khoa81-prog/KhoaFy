@@ -6,8 +6,13 @@ import android.app.Activity
 import android.os.Build
 import android.content.Intent
 import android.speech.RecognizerIntent
+import android.net.Uri
+import android.view.ViewGroup
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -2528,7 +2533,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.7.9", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.7.10", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -4404,6 +4409,8 @@ private fun AurralTab(
     var isLoading by remember { mutableStateOf(false) }
     var loadProgress by remember { mutableStateOf(0) }
     var currentUrl by remember(savedUrl) { mutableStateOf(savedUrl) }
+    var webErrorMsg by remember(savedUrl) { mutableStateOf<String?>(null) }
+    val localCtx = LocalContext.current
 
     BackHandler(enabled = savedUrl.isNotBlank() && canGoBack) {
         webViewRef?.goBack()
@@ -4624,6 +4631,24 @@ private fun AurralTab(
                         modifier = Modifier.size(18.dp)
                     )
                 }
+                IconButton(
+                    onClick = {
+                        val target = currentUrl.ifBlank { savedUrl }
+                        if (target.isNotBlank()) {
+                            runCatching {
+                                localCtx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
+                            }
+                        }
+                    },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.OpenInBrowser,
+                        contentDescription = "Open in browser",
+                        tint = SpotifyTextSecondary,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
             }
 
             if (isLoading && loadProgress in 1..99) {
@@ -4635,21 +4660,61 @@ private fun AurralTab(
                 )
             }
 
+            if (!webErrorMsg.isNullOrBlank()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF3A1F1F))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        webErrorMsg!!,
+                        color = Color(0xFFFFB4AB),
+                        fontSize = 11.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = {
+                            webErrorMsg = null
+                            webViewRef?.clearCache(true)
+                            webViewRef?.reload()
+                        }
+                    ) {
+                        Text("Tải lại", color = SpotifyGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
             AndroidView(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 factory = { ctx ->
                     WebView(ctx).apply {
+                        // CRITICAL: Explicit MATCH_PARENT prevents 100vh SPA apps (Aurral) from collapsing to 0px black screen in Compose!
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
                         setBackgroundColor(android.graphics.Color.parseColor("#0D0D0D"))
                         settings.apply {
                             javaScriptEnabled = true
                             domStorageEnabled = true
                             databaseEnabled = true
+                            javaScriptCanOpenWindowsAutomatically = true
+                            setSupportMultipleWindows(false)
+                            allowFileAccess = true
+                            allowContentAccess = true
                             useWideViewPort = true
                             loadWithOverviewMode = true
                             builtInZoomControls = false
                             displayZoomControls = false
+                            cacheMode = WebSettings.LOAD_DEFAULT
                             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                             mediaPlaybackRequiresUserGesture = false
+                            // Strip "; wv)" so Cloudflare & Aurral SPA treat this identically to Chrome Mobile
+                            userAgentString = userAgentString.replace("; wv)", ")")
                         }
                         runCatching {
                             val cm = CookieManager.getInstance()
@@ -4664,6 +4729,7 @@ private fun AurralTab(
 
                             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                 isLoading = true
+                                webErrorMsg = null
                                 if (!url.isNullOrBlank()) currentUrl = url
                                 canGoBack = view?.canGoBack() == true
                                 canGoForward = view?.canGoForward() == true
@@ -4675,6 +4741,25 @@ private fun AurralTab(
                                 canGoBack = view?.canGoBack() == true
                                 canGoForward = view?.canGoForward() == true
                                 runCatching { CookieManager.getInstance().flush() }
+                                view?.requestLayout()
+                            }
+
+                            override fun onReceivedError(
+                                view: WebView?,
+                                request: WebResourceRequest?,
+                                error: WebResourceError?
+                            ) {
+                                if (request?.isForMainFrame == true) {
+                                    webErrorMsg = "Lỗi tải trang: ${error?.description ?: "Không kết nối được"}"
+                                }
+                            }
+
+                            override fun onRenderProcessGone(
+                                view: WebView?,
+                                detail: RenderProcessGoneDetail?
+                            ): Boolean {
+                                webErrorMsg = "WebView bị ngắt, bấm Tải lại"
+                                return true
                             }
                         }
                         webChromeClient = object : WebChromeClient() {
@@ -4682,12 +4767,29 @@ private fun AurralTab(
                                 loadProgress = newProgress
                                 isLoading = newProgress < 100
                             }
+
+                            override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                                if (consoleMessage?.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                                    val msg = consoleMessage.message().orEmpty()
+                                    if (msg.isNotBlank() && webErrorMsg == null) {
+                                        webErrorMsg = "JS: $msg"
+                                    }
+                                }
+                                return super.onConsoleMessage(consoleMessage)
+                            }
                         }
+                        onResume()
                         webViewRef = this
                         loadUrl(savedUrl)
                     }
                 },
                 update = { wv ->
+                    if (wv.layoutParams == null || wv.layoutParams.height != ViewGroup.LayoutParams.MATCH_PARENT) {
+                        wv.layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                    }
                     webViewRef = wv
                 }
             )
