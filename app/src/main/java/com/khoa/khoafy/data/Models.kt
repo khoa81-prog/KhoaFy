@@ -194,3 +194,9 @@ data class LyricLine(
     val timeMs: Long?, // null for plain unsynced lyrics
     val text: String
 )
+
+data class HddLibraryData(
+    val albums: List<AlbumItem> = emptyList(),
+    val artists: List<ArtistItem> = emptyList(),
+    val songs: List<Song> = emptyList()
+)

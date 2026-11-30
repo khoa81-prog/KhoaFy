@@ -33,10 +33,13 @@ class SubsonicClient(val config: ServerConfig) {
 
     // 10-minute RAM cache for Artist song lists so revisiting an artist is 0ms instant
     private val artistSongsCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<Song>>>()
+    @Volatile
+    private var hddLibraryCache: Pair<Long, HddLibraryData>? = null
 
     fun clearArtCache() {
         artCache.evictAll()
         artistSongsCache.clear()
+        hddLibraryCache = null
     }
 
     fun getCachedCoverArtBytes(coverArtId: String?): ByteArray? {
@@ -198,6 +201,106 @@ class SubsonicClient(val config: ServerConfig) {
 
         collected.values.toList().shuffled().take(size)
     }.getOrDefault(emptyList())
+
+
+    private fun stripHddPrefix(raw: String): String =
+        raw.replace(Regex("^\\s*\\[HDD\\]\\s*", RegexOption.IGNORE_CASE), "").trim()
+
+    private fun hddSortKey(raw: String): String {
+        val clean = stripHddPrefix(raw).lowercase().replace('đ', 'd')
+        val norm = java.text.Normalizer.normalize(clean, java.text.Normalizer.Form.NFD)
+        return norm.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "").trim()
+    }
+
+    private fun isHddItemId(id: String, coverArtId: String?): Boolean {
+        val lowId = id.trim().lowercase()
+        val lowCov = coverArtId?.trim()?.lowercase().orEmpty()
+        return lowId.startsWith("hdd") || lowCov.startsWith("hdd")
+    }
+
+    /**
+     * Loads the full local HDD (High-Quality / Lossless) library directly from Navidrome via Mirasonic
+     * using an empty search3 query (bypasses YouTube completely), sorted alphabetically A-Z by album name.
+     * Cached in RAM for 15 minutes for instant 0ms tab switching and local-only search.
+     */
+    suspend fun getHddLibrary(forceRefresh: Boolean = false): HddLibraryData = runCatching {
+        val now = System.currentTimeMillis()
+        if (!forceRefresh) {
+            hddLibraryCache?.let { (ts, cached) ->
+                if (now - ts < 15 * 60 * 1000L && (cached.albums.isNotEmpty() || cached.songs.isNotEmpty())) {
+                    return@runCatching cached
+                }
+            }
+        }
+
+        val sub = getJson(
+            "search3.view",
+            mapOf(
+                "query" to "",
+                "artistCount" to "500",
+                "albumCount" to "1000",
+                "songCount" to "3000"
+            )
+        )
+        val sr = sub.optJSONObject("searchResult3")
+
+        val hddAlbums = parseAlbums(sr?.optJSONArray("album"))
+            .filter { isHddItemId(it.id, it.coverArtId) }
+            .distinctBy { it.id }
+            .map { it.copy(name = stripHddPrefix(it.name)) }
+            .sortedBy { hddSortKey(it.name) }
+
+        val hddArtists = parseArtists(sr?.optJSONArray("artist"))
+            .filter { isHddItemId(it.id, it.coverArtId) }
+            .distinctBy { it.id }
+            .sortedBy { hddSortKey(it.name) }
+
+        val hddSongs = parseSongs(sr?.optJSONArray("song"))
+            .filter { !it.isOnlineSource || isHddItemId(it.id, it.coverArtId) }
+            .distinctBy { it.id }
+            .map { it.copy(title = stripHddPrefix(it.title), album = stripHddPrefix(it.album)) }
+            .sortedBy { hddSortKey(it.title) }
+
+        // Fallback if search3 returned no albums directly: build from alphabeticalByName or group from hddSongs
+        val finalAlbums = when {
+            hddAlbums.isNotEmpty() -> hddAlbums
+            else -> {
+                val fromList = getAlbumList("alphabeticalByName", 500)
+                    .filter { isHddItemId(it.id, it.coverArtId) }
+                    .distinctBy { it.id }
+                    .map { it.copy(name = stripHddPrefix(it.name)) }
+                    .sortedBy { hddSortKey(it.name) }
+                if (fromList.isNotEmpty()) {
+                    fromList
+                } else {
+                    hddSongs
+                        .filter { it.albumId.isNotBlank() && it.album.isNotBlank() }
+                        .groupBy { it.albumId }
+                        .map { (alId, list) ->
+                            val first = list.first()
+                            AlbumItem(
+                                id = alId,
+                                name = first.album,
+                                artist = first.artist,
+                                coverArtId = first.coverArtId,
+                                songCount = list.size
+                            )
+                        }
+                        .sortedBy { hddSortKey(it.name) }
+                }
+            }
+        }
+
+        val data = HddLibraryData(
+            albums = finalAlbums,
+            artists = hddArtists,
+            songs = hddSongs
+        )
+        if (data.albums.isNotEmpty() || data.songs.isNotEmpty()) {
+            hddLibraryCache = now to data
+        }
+        data
+    }.getOrDefault(HddLibraryData())
 
     suspend fun getAlbumList(type: String, size: Int = 15): List<AlbumItem> = runCatching {
         val sub = getJson("getAlbumList2.view", mapOf("type" to type, "size" to size.toString()))

@@ -350,6 +350,7 @@ private fun SourceInfoBadgeButton(
 
 enum class LibraryFilter(val label: String) {
     PLAYLISTS("Playlist"),
+    HDD_LOSSLESS("Chất lượng cao"),
     LIKED("Đã thích"),
     DOWNLOADED("Đã tải"),
     ARTISTS("Nghệ sĩ"),
@@ -2373,7 +2374,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.6.9", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.7.0", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -2932,6 +2933,10 @@ private fun MainShell(
     var currentTab by remember { mutableStateOf(NavTab.HOME) }
     var toastInfo by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var toastSeq by remember { mutableStateOf(0) }
+
+    LaunchedEffect(client) {
+        player.attachClient(client)
+    }
 
     LaunchedEffect(toastSeq) {
         if (toastSeq > 0) {
@@ -4133,6 +4138,7 @@ private fun libraryFilterLabel(f: LibraryFilter): String {
     val str = LocalStrings.current
     return when (f) {
         LibraryFilter.PLAYLISTS -> str.libPlaylists
+        LibraryFilter.HDD_LOSSLESS -> str.libHddLossless
         LibraryFilter.LIKED -> str.libLiked
         LibraryFilter.DOWNLOADED -> str.libDownloaded
         LibraryFilter.ARTISTS -> str.libArtists
@@ -5616,6 +5622,18 @@ private fun SearchTab(
     }
 }
 
+private fun normalizeVnSearch(raw: String): String {
+    val clean = raw.lowercase().replace('đ', 'd')
+    val nfd = java.text.Normalizer.normalize(clean, java.text.Normalizer.Form.NFD)
+    return nfd.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "").trim()
+}
+
+private fun alphabetBucketFor(name: String): String {
+    val norm = normalizeVnSearch(name)
+    val ch = norm.firstOrNull { it.isLetterOrDigit() } ?: return "#"
+    return if (ch.isLetter()) ch.uppercaseChar().toString() else "#"
+}
+
 @Composable
 private fun LibraryTab(
     client: SubsonicClient,
@@ -5636,8 +5654,21 @@ private fun LibraryTab(
     onPlayNext: (Song) -> Unit
 ) {
     val str = LocalStrings.current
+    val libScope = rememberCoroutineScope()
     var filter by remember { mutableStateOf(LibraryFilter.PLAYLISTS) }
     var pendingDeletePlaylist by remember { mutableStateOf<PlaylistItem?>(null) }
+    var hddLibrary by remember { mutableStateOf<HddLibraryData?>(null) }
+    var loadingHdd by remember { mutableStateOf(false) }
+    var hddQuery by remember { mutableStateOf("") }
+    var hddSelectedLetter by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(filter) {
+        if (filter == LibraryFilter.HDD_LOSSLESS && hddLibrary == null && !loadingHdd) {
+            loadingHdd = true
+            hddLibrary = client.getHddLibrary(forceRefresh = false)
+            loadingHdd = false
+        }
+    }
 
     if (pendingDeletePlaylist != null) {
         val targetPl = pendingDeletePlaylist!!
@@ -5818,6 +5849,367 @@ private fun LibraryTab(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(pl.name, color = SpotifyTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                             Text("Playlist • ${pl.songCount} bài hát", color = SpotifyTextSecondary, fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
+            LibraryFilter.HDD_LOSSLESS -> {
+                item(key = "hdd_search_bar") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = hddQuery,
+                            onValueChange = { hddQuery = it },
+                            placeholder = {
+                                Text(
+                                    str.hddSearchHint,
+                                    color = SpotifyTextSecondary,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.Search, contentDescription = null, tint = SpotifyGreen)
+                            },
+                            trailingIcon = {
+                                if (hddQuery.isNotEmpty()) {
+                                    IconButton(onClick = { hddQuery = "" }) {
+                                        Icon(Icons.Rounded.Clear, contentDescription = "Clear", tint = SpotifyTextSecondary)
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = SpotifyGreen,
+                                unfocusedBorderColor = SpotifySurfaceLight,
+                                focusedContainerColor = SpotifySurface,
+                                unfocusedContainerColor = SpotifySurface,
+                                focusedTextColor = SpotifyTextPrimary,
+                                unfocusedTextColor = SpotifyTextPrimary,
+                                cursorColor = SpotifyGreen
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = {
+                                if (!loadingHdd) {
+                                    libScope.launch {
+                                        loadingHdd = true
+                                        hddLibrary = client.getHddLibrary(forceRefresh = true)
+                                        loadingHdd = false
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(SpotifySurface)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Refresh,
+                                contentDescription = "Refresh HDD",
+                                tint = SpotifyGreen,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                }
+
+                val hddData = hddLibrary
+                if (loadingHdd && hddData == null) {
+                    item(key = "hdd_loading") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 28.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CircularProgressIndicator(
+                                color = SpotifyGreen,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(str.hddLoadingMsg, color = SpotifyTextSecondary, fontSize = 14.sp)
+                        }
+                    }
+                } else if (hddData == null || (hddData.albums.isEmpty() && hddData.songs.isEmpty())) {
+                    item(key = "hdd_empty") {
+                        Text(
+                            str.hddEmptyMsg,
+                            color = SpotifyTextSecondary,
+                            fontSize = 14.sp,
+                            modifier = Modifier.padding(vertical = 16.dp)
+                        )
+                    }
+                } else {
+                    val qNorm = normalizeVnSearch(hddQuery)
+                    if (qNorm.isBlank()) {
+                        // Browse ALL HDD Albums alphabetically A -> Z with quick-jump letter bar
+                        val letterGroups = hddData.albums.groupBy { alphabetBucketFor(it.name) }
+                        val availableLetters = letterGroups.keys.sortedWith(
+                            compareBy<String> { if (it == "#") 1 else 0 }.thenBy { it }
+                        )
+
+                        item(key = "hdd_stats_and_az") {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "HDD Lossless • ${hddData.albums.size} album • ${str.songsCount(hddData.songs.size)}",
+                                        color = LosslessGold,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    if (loadingHdd) {
+                                        CircularProgressIndicator(
+                                            color = SpotifyGreen,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                                if (availableLetters.size > 1) {
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        item(key = "az_all") {
+                                            val sel = hddSelectedLetter == null
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(if (sel) SpotifyGreen else SpotifySurfaceLight)
+                                                    .clickable { hddSelectedLetter = null }
+                                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                            ) {
+                                                Text(
+                                                    str.hddAllLetters,
+                                                    color = if (sel) Color.Black else SpotifyTextPrimary,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 12.sp
+                                                )
+                                            }
+                                        }
+                                        items(availableLetters, key = { "az_$it" }) { letter ->
+                                            val sel = hddSelectedLetter == letter
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(if (sel) SpotifyGreen else SpotifySurfaceLight)
+                                                    .clickable { hddSelectedLetter = if (sel) null else letter }
+                                                    .padding(horizontal = 11.dp, vertical = 6.dp)
+                                            ) {
+                                                Text(
+                                                    letter,
+                                                    color = if (sel) Color.Black else SpotifyTextPrimary,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 12.sp
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        val lettersToRender = if (hddSelectedLetter != null) {
+                            listOfNotNull(hddSelectedLetter?.takeIf { it in letterGroups })
+                        } else {
+                            availableLetters
+                        }
+
+                        lettersToRender.forEach { letter ->
+                            val groupAlbums = letterGroups[letter].orEmpty()
+                            if (groupAlbums.isNotEmpty()) {
+                                item(key = "hdd_hdr_$letter") {
+                                    Text(
+                                        "$letter (${groupAlbums.size})",
+                                        color = SpotifyGreen,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        modifier = Modifier.padding(top = 4.dp, start = 4.dp)
+                                    )
+                                }
+                                items(groupAlbums, key = { "hdd_al_${it.id}" }) { al ->
+                                    Row(
+                                        modifier = cardMod()
+                                            .clickable { onOpenAlbum(al) }
+                                            .padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        CoverArtBox(
+                                            url = client.getCoverArtUrl(al.coverArtId, 200),
+                                            contentDescription = al.name,
+                                            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)),
+                                            fallbackIcon = Icons.Rounded.Album
+                                        )
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                al.name,
+                                                color = SpotifyTextPrimary,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 15.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Spacer(Modifier.height(2.dp))
+                                            val subText = if (al.songCount > 0) {
+                                                "${al.artist} • ${str.songsCount(al.songCount)}"
+                                            } else {
+                                                al.artist
+                                            }
+                                            Text(
+                                                subText,
+                                                color = SpotifyTextSecondary,
+                                                fontSize = 12.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(Color(0xFF0F8B6D).copy(alpha = 0.24f))
+                                                .border(0.8.dp, Color(0xFF1ABC9C).copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                "HDD",
+                                                color = Color(0xFF48E5C2),
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        // Local-only instant search strictly inside HDD (Albums + Artists + Songs)
+                        val qTokens = qNorm.split(Regex("\\s+")).filter { it.isNotBlank() }
+                        fun matchesAll(vararg fields: String): Boolean {
+                            val hay = normalizeVnSearch(fields.joinToString(" "))
+                            return qTokens.all { hay.contains(it) }
+                        }
+
+                        val matchedAlbums = hddData.albums.filter { matchesAll(it.name, it.artist) }
+                        val matchedArtists = hddData.artists.filter { matchesAll(it.name) }
+                        val matchedSongs = hddData.songs.filter { matchesAll(it.title, it.artist, it.album) }
+
+                        if (matchedAlbums.isEmpty() && matchedArtists.isEmpty() && matchedSongs.isEmpty()) {
+                            item(key = "hdd_no_match") {
+                                Text(
+                                    str.hddNoSearchMatch,
+                                    color = SpotifyTextSecondary,
+                                    fontSize = 14.sp,
+                                    modifier = Modifier.padding(vertical = 16.dp)
+                                )
+                            }
+                        } else {
+                            if (matchedAlbums.isNotEmpty()) {
+                                item(key = "hdd_res_al_hdr") {
+                                    Text(
+                                        "${str.libAlbums} HDD (${matchedAlbums.size})",
+                                        color = SpotifyGreen,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        modifier = Modifier.padding(top = 4.dp)
+                                    )
+                                }
+                                items(matchedAlbums.take(40), key = { "hdd_sal_${it.id}" }) { al ->
+                                    Row(
+                                        modifier = cardMod()
+                                            .clickable { onOpenAlbum(al) }
+                                            .padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        CoverArtBox(
+                                            url = client.getCoverArtUrl(al.coverArtId, 200),
+                                            contentDescription = al.name,
+                                            modifier = Modifier.size(54.dp).clip(RoundedCornerShape(10.dp)),
+                                            fallbackIcon = Icons.Rounded.Album
+                                        )
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(al.name, color = SpotifyTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(al.artist, color = SpotifyTextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (matchedArtists.isNotEmpty()) {
+                                item(key = "hdd_res_ar_hdr") {
+                                    Text(
+                                        "${str.libArtists} HDD (${matchedArtists.size})",
+                                        color = SpotifyGreen,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        modifier = Modifier.padding(top = 8.dp)
+                                    )
+                                }
+                                items(matchedArtists.take(25), key = { "hdd_sar_${it.id}" }) { ar ->
+                                    Row(
+                                        modifier = cardMod()
+                                            .clickable { onOpenArtist(ar) }
+                                            .padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        CoverArtBox(
+                                            url = client.getCoverArtUrl(ar.coverArtId, 200),
+                                            contentDescription = ar.name,
+                                            modifier = Modifier.size(48.dp).clip(CircleShape),
+                                            fallbackIcon = Icons.Rounded.Person
+                                        )
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(ar.name, color = SpotifyTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            if (ar.albumCount > 0) {
+                                                Text("${ar.albumCount} album", color = SpotifyTextSecondary, fontSize = 12.sp)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (matchedSongs.isNotEmpty()) {
+                                val songsSlice = matchedSongs.take(80)
+                                item(key = "hdd_res_sg_hdr") {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            "Bài hát HDD (${matchedSongs.size})",
+                                            color = SpotifyGreen,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp
+                                        )
+                                        TextButton(onClick = { onPlaySong(songsSlice, 0) }) {
+                                            Text(str.playAll, color = SpotifyGreen, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        }
+                                    }
+                                }
+                                itemsIndexed(songsSlice, key = { _, s -> "hdd_ssg_${s.id}" }) { idx, song ->
+                                    SongRowItem(
+                                        song = song,
+                                        coverUrl = client.getCoverArtUrl(song.coverArtId, 200),
+                                        isPlayingThis = song.id == currentSongId,
+                                        onClick = { onPlaySong(songsSlice, idx) },
+                                        onPlayNext = { onPlayNext(song) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }

@@ -42,7 +42,7 @@ class MainActivity : AppCompatActivity() {
         handleNotificationIntent(intent)
 
         val prefs = PrefsStore(applicationContext)
-        playerHolder = PlayerStateHolder(applicationContext, prefs)
+        playerHolder = PlayerStateHolder.getInstance(applicationContext, prefs)
 
         setContent {
             val openTrigger by openNowPlayingSignal.collectAsState()
@@ -96,8 +96,16 @@ class MainActivity : AppCompatActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (::playerHolder.isInitialized) {
+            playerHolder.syncFromControllerIfNeeded()
+        }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
-        playerHolder.release()
+        // Keep PlayerStateHolder singleton alive across Activity recreations so MiniPlayerBar never disappears
+        // while KhoaFyPlaybackService continues playing in the background.
     }
 }

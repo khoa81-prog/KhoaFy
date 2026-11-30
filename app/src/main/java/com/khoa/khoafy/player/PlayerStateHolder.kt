@@ -68,6 +68,16 @@ class PlayerStateHolder(
     private val context: Context,
     private val prefs: PrefsStore
 ) {
+    companion object {
+        @Volatile
+        private var instance: PlayerStateHolder? = null
+
+        fun getInstance(context: Context, prefs: PrefsStore): PlayerStateHolder {
+            return instance ?: synchronized(this) {
+                instance ?: PlayerStateHolder(context.applicationContext, prefs).also { instance = it }
+            }
+        }
+    }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var controller: MediaController? = null
     private var activeClient: SubsonicClient? = null
@@ -903,10 +913,83 @@ class PlayerStateHolder(
                     scope.launch { refreshBitmapAndPrewarm(idx) }
                     scheduleNextTrackAudioPreload(idx)
                     ensureAutoPlayQueue(idx)
+                } else if (mediaItem != null) {
+                    syncStateFromController(c)
                 }
             }
         })
         controller = c
+        syncStateFromController(c)
+    }
+
+    fun attachClient(client: SubsonicClient) {
+        activeClient = client
+        syncFromControllerIfNeeded()
+    }
+
+    fun syncFromControllerIfNeeded() {
+        val c = controller
+        if (c == null) {
+            scope.launch { connectController() }
+            return
+        }
+        if (castSession == null && _state.value.activeDlnaDevice == null &&
+            (_state.value.currentSong == null || queueSongs.isEmpty()) &&
+            c.mediaItemCount > 0
+        ) {
+            syncStateFromController(c)
+        }
+    }
+
+    private fun songFromMediaItem(item: MediaItem, knownById: Map<String, Song>): Song {
+        val id = item.mediaId.ifBlank { item.localConfiguration?.uri?.toString().orEmpty() }
+        knownById[id]?.let { return it }
+        val meta = item.mediaMetadata
+        val title = meta.title?.toString()?.takeIf { it.isNotBlank() } ?: "Không tên"
+        val artist = meta.artist?.toString()?.takeIf { it.isNotBlank() } ?: "Nghệ sĩ không rõ"
+        val album = meta.albumTitle?.toString().orEmpty()
+        return Song(
+            id = id,
+            title = title,
+            artist = artist,
+            album = album,
+            coverArtId = id,
+            durationSec = 0
+        )
+    }
+
+    private fun syncStateFromController(c: MediaController) {
+        if (castSession != null || _state.value.activeDlnaDevice != null) return
+        val count = c.mediaItemCount
+        if (count <= 0) return
+
+        val knownById = HashMap<String, Song>()
+        prefs.loadDownloadedSongs().forEach { knownById[it.id] = it }
+        prefs.loadRecentlyPlayed().forEach { knownById[it.id] = it }
+        _state.value.queue.forEach { knownById[it.id] = it }
+        _state.value.currentSong?.let { knownById[it.id] = it }
+
+        val restored = buildList {
+            for (i in 0 until count) {
+                add(songFromMediaItem(c.getMediaItemAt(i), knownById))
+            }
+        }
+        val curIdx = c.currentMediaItemIndex.coerceIn(0, restored.lastIndex)
+        val curSong = restored[curIdx]
+        val dur = c.duration.takeIf { it > 0 } ?: (curSong.durationSec * 1000L)
+        val pos = c.currentPosition.coerceAtLeast(0L)
+
+        queueSongs = restored.toMutableList()
+        _state.value = _state.value.copy(
+            currentSong = curSong,
+            queue = restored,
+            currentIndex = curIdx,
+            isPlaying = c.isPlaying,
+            isBuffering = c.playbackState == Player.STATE_BUFFERING,
+            positionMs = pos,
+            durationMs = dur.coerceAtLeast(0L)
+        )
+        scope.launch { refreshBitmapAndPrewarm(curIdx) }
     }
 
     /**

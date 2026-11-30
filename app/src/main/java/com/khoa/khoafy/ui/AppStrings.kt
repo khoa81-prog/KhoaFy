@@ -187,7 +187,13 @@ data class AppStrings(
     val menuRemoveFromLibrary: String,
     val menuGoToAlbum: String,
     val menuGoToArtist: String,
-    val menuRemoveFromQueue: String
+    val menuRemoveFromQueue: String,
+    val libHddLossless: String,
+    val hddSearchHint: String,
+    val hddLoadingMsg: String,
+    val hddEmptyMsg: String,
+    val hddNoSearchMatch: String,
+    val hddAllLetters: String
 )
 
 val VietnameseStrings = AppStrings(
@@ -375,7 +381,13 @@ val VietnameseStrings = AppStrings(
     menuRemoveFromLibrary = "Bỏ khỏi yêu thích",
     menuGoToAlbum = "Chuyển đến đĩa nhạc",
     menuGoToArtist = "Chuyển đến trang nghệ sĩ",
-    menuRemoveFromQueue = "Loại bỏ khỏi danh sách chờ"
+    menuRemoveFromQueue = "Loại bỏ khỏi danh sách chờ",
+    libHddLossless = "Chất lượng cao",
+    hddSearchHint = "Tìm album, bài hát, ca sĩ trong ổ cứng HDD...",
+    hddLoadingMsg = "Đang tải kho nhạc chất lượng cao từ HDD...",
+    hddEmptyMsg = "Chưa tìm thấy kho nhạc nội bộ (HDD) trên máy chủ.",
+    hddNoSearchMatch = "Không tìm thấy kết quả nào trong ổ cứng HDD.",
+    hddAllLetters = "Tất cả"
 )
 
 val EnglishStrings = AppStrings(
@@ -563,7 +575,13 @@ val EnglishStrings = AppStrings(
     menuRemoveFromLibrary = "Remove from liked",
     menuGoToAlbum = "Go to album",
     menuGoToArtist = "Go to artist",
-    menuRemoveFromQueue = "Remove from queue"
+    menuRemoveFromQueue = "Remove from queue",
+    libHddLossless = "Hi-Res / HDD",
+    hddSearchHint = "Search local HDD albums, songs, artists...",
+    hddLoadingMsg = "Loading Hi-Res library from local HDD...",
+    hddEmptyMsg = "No local HDD music found on server.",
+    hddNoSearchMatch = "No matching results in local HDD library.",
+    hddAllLetters = "All"
 )
 
 val LocalStrings = staticCompositionLocalOf { VietnameseStrings }
