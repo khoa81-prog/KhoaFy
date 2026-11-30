@@ -580,12 +580,31 @@ class SubsonicClient(val config: ServerConfig) {
             "thiên kim", "thien kim", "phản diện", "phan dien",
             "nữ chính", "nu chinh", "nam chính", "nam chinh", "đại tiểu thư", "dai tieu thu",
             "truyện ma", "truyen ma", "truyện đêm", "truyen dem", "đọc truyện", "doc truyen",
+            "truyện ngắn", "truyen ngan", "truyện dài", "truyen dai",
+            "truyện audio", "truyen audio", "audio truyện", "audio truyen",
+            "nghe truyện", "nghe truyen", "radio truyện", "radio truyen",
+            "đêm tân hôn", "dem tan hon", "bí mật động trời", "bi mat dong troi",
+            "đẫm nước mắt", "dam nuoc mat", "đuổi khỏi nhà", "duoi khoi nha",
+            "đuổi tôi khỏi nhà", "mẹ chồng", "me chong", "con dâu", "con dau",
+            "ngoại tình", "ngoai tinh", "chồng cũ", "chong cu", "vợ cũ", "vo cu",
+            "ly hôn", "ly hon", "trả thù", "tra thu", "báo ứng", "bao ung",
+            "gia tài", "gia tai", "di chúc", "di chuc", "thừa kế", "thua ke",
+            "tâm sự đêm", "tam su dem", "chuyện đời", "chuyen doi",
             "kể chuyện", "ke chuyen", "audiobook", "sách nói", "sach noi",
             "podcast", "thời sự", "thoi su", "bản tin", "ban tin", "tin tức", "tin tuc",
             "gameplay", "walkthrough", "reaction"
         )
         if (movieDramaKeywords.any { combined.contains(it) }) return true
-        if (Regex("\\b(tập|tap|episode)\\s*\\d+\\b").containsMatchIn(combined)) return true
+        if (Regex("\\b(tập|tap|episode|phần|phan|chương|chuong)\\s*\\d+\\b").containsMatchIn(combined)) return true
+
+        // 2a. Audiobook / Story channels using "<Name> audio <number>" or "||" clickbait separators
+        val titleLow = rawTitle.lowercase()
+        val isLegitAudioTag = Regex("\\b(official|lyric|lyrics|hq|hd|hi-res|hires|lossless|spatial|3d|8d|dolby|studio|master|original)\\s+audio\\b")
+            .containsMatchIn(titleLow)
+        if (!isLegitAudioTag) {
+            if (Regex("\\baudio\\s*\\d+\\b").containsMatchIn(combined)) return true
+            if (artistLow.endsWith(" audio") || titleLow.contains(" audio ||") || titleLow.contains(" audio |")) return true
+        }
 
         // 2b. Karaoke / Beat / Backing-track channels & videos (unless user explicitly searched for karaoke)
         if (!allowKaraoke) {
@@ -602,16 +621,28 @@ class SubsonicClient(val config: ServerConfig) {
             if (Regex("\\b(karaoke|kara|beat|backing\\s*track|sing\\s*along)\\b").containsMatchIn(combined)) return true
         }
 
-        // 3. Long online video guard (>= 45 min) without explicit music-mix keywords
-        if (isOnline && durationSec >= 2700) {
+        // 3. Online clickbait long-title guard & long video guard (>= 45 min)
+        if (isOnline) {
             val musicMixHints = listOf(
-                "nhạc", "nhac", "bolero", "liên khúc", "lien khuc", "tuyển tập", "tuyen tap",
+                "nhạc", "nhac", "bolero", "liên khúc", "lien khuc", "lk ", "tuyển tập", "tuyen tap",
                 "album", "remix", "nonstop", "mix", "mashup", "medley", "live", "concert",
-                "karaoke", "hòa tấu", "hoa tau", "acoustic", "ballad", "trữ tình", "tru tinh",
+                "hòa tấu", "hoa tau", "acoustic", "ballad", "trữ tình", "tru tinh",
                 "lofi", "chill", "piano", "guitar", "violin", "sax", "ost", "music",
-                "songs", "hits", "best of", "collection", "khúc", "tình ca", "tinh ca"
+                "songs", "hits", "best of", "collection", "khúc", "tình ca", "tinh ca",
+                "official mv", "official lyric", "feat", "ft.", "symphony", "concerto", "sonata"
             )
-            if (musicMixHints.none { combined.contains(it) }) return true
+            val hasMusicHint = musicMixHints.any { combined.contains(it) }
+            val titleWordCount = rawTitle.split(Regex("\\s+")).count { it.isNotBlank() }
+
+            // Block clickbait story/drama titles with "||" separator or overly long sentence-like titles
+            if (rawTitle.contains("||") && rawTitle.length >= 35 && !hasMusicHint) return true
+            if ((rawTitle.length >= 75 || titleWordCount >= 14) && !hasMusicHint) return true
+            if (rawTitle.length >= 115 && !combined.contains("liên khúc") && !combined.contains("lien khuc") &&
+                !combined.contains("tuyển tập") && !combined.contains("tuyen tap") &&
+                !combined.contains("mashup") && !combined.contains("medley") && !combined.contains("nonstop")
+            ) return true
+
+            if (durationSec >= 2700 && !hasMusicHint) return true
         }
 
         return false

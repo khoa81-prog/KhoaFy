@@ -1,7 +1,7 @@
-# KhoaFy v1.7.7 (Local Audio Cache up to 2 GB — Default 1 GB + Default Waveform Seek Bar)
+# KhoaFy v1.7.8 (Block Audiobook/Story Spam & Overly Long Clickbait Titles)
 
-## Nâng cấp trong v1.7.7
-- **Mở rộng tùy chọn Local Audio Cache lên 5 mức (`256 MB` / `512 MB` / `1 GB` / `1.5 GB` / `2 GB`)**:
-  - Đặt **1 GB** làm mức mặc định khi cài mới app; thêm 2 mức **1.5 GB** và **2 GB** phù hợp cho kho nhạc Lossless FLAC dung lượng lớn.
-  - Hiển thị dạng thanh cuộn ngang (`LazyRow`) gọn gàng trên cả điện thoại và màn hình xe.
-- **Đặt `Waveform Seek Bar` bật sẵn làm mặc định** khi cài đặt ứng dụng mới.
+## Nâng cấp trong v1.7.8
+- **Chặn triệt để các kênh truyện đọc / audio rác (`Ngọc Anh audio 1 || ...`, `truyện ngắn`, `đêm tân hôn`, `bí mật động trời`, `mẹ chồng`, `ngoại tình`, `phần 1/2`, `chương ...`)**:
+  - Tự động chặn mọi bài online chứa mẫu `audio <số>`, kênh có đuôi `audio` hoặc dấu phân cách `||` kiểu tiêu đề truyện rác (vẫn giữ nguyên các nhãn nhạc chuẩn như `Official Audio`, `Hi-Res Audio`).
+- **Bộ lọc chặn tiêu đề dài lê thê kiểu câu view (Clickbait Title Guard)**:
+  - Tự động loại bỏ các video online có tiêu đề dài từ **75 ký tự** hoặc **14 từ trở lên** mà không có từ khóa âm nhạc rõ ràng (`liên khúc`, `bolero`, `mashup`, `remix`, `live`, `acoustic`, `feat.`...), và chặn cứng các tiêu đề dài quá **115 ký tự** không phải tuyển tập/liên khúc.
