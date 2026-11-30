@@ -1,7 +1,7 @@
-# KhoaFy v1.6.6 (Compact Interactive YT / YTM / HDD Source Badge Replacing 'i' Button)
+# KhoaFy v1.6.7 (Fix YT / YTM / HDD Source Badge Detection for Mirasonic)
 
-## Nâng cấp trong v1.6.6
-- **Thay nút chữ `i` ở góc dưới bên phải ảnh bìa bằng logo nguồn mini (`YT` / `YTM` / `HDD`) nhỏ gọn bằng 50%**:
-  - Tự động nhận diện nguồn bài hát: **YTM** (tròn đỏ có vòng đĩa), **YT** (chữ nhật bo góc đỏ), **HDD** (tròn xanh ngọc có biểu tượng ổ cứng) với viền trắng mỏng tinh tế, kích thước chỉ `26–28dp`.
-  - Giữ nguyên toàn bộ tính năng của nút `i` cũ: bấm vào logo nguồn ở góc dưới phải sẽ mở ngay bảng **Album | Radio bài hát**.
-  - Lưu ý: Logo to ở góc trên phải ảnh bìa hiện tại là do máy chủ **Mirasonic** tự đóng dấu vào file ảnh trước khi gửi về — chỉ cần tắt đóng dấu ảnh bìa trên Mirasonic là ảnh bìa sạch đẹp 100%, không bị trùng 2 logo.
+## Sửa lỗi trong v1.6.7
+- **Sửa lỗi nhận diện sai nguồn bài hát ở logo mini góc dưới phải**:
+  - Trước đây `SourceInfoBadgeButton` chỉ kiểm tra tiền tố `ytm_` / `yt_`, trong khi Mirasonic trả về mã video YouTube 11 ký tự (kèm `coverArt` dạng `yt37_...` và `genre` là `YouTube Music` / `YouTube`), còn nhạc ổ cứng mới có tiền tố `hdd`.
+  - Bản `v1.6.7` nhận diện chính xác 100% cả 3 nguồn: **HDD** (xanh ngọc), **YTM** (tròn đỏ có vòng đĩa), **YT** (bo góc đỏ nút Play).
+- Thêm `.trashed-*` vào `.gitignore` để tự động bỏ qua tệp rác ẩn của Android khi push qua Termux.

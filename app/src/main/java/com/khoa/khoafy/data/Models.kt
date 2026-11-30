@@ -123,10 +123,14 @@ data class Song(
 
     val isOnlineSource: Boolean
         get() {
-            val lowId = id.lowercase()
-            return lowId.startsWith("yt_") || lowId.startsWith("ytm_") ||
+            val lowId = id.trim().lowercase()
+            val lowCov = coverArtId?.trim()?.lowercase().orEmpty()
+            if (lowId.startsWith("hdd") || lowCov.startsWith("hdd")) return false
+            val lowGenre = genre.trim().lowercase()
+            val isYtVidId = lowId.length == 11 && lowId.all { it.isLetterOrDigit() || it == '_' || it == '-' }
+            return lowId.startsWith("yt") || lowCov.startsWith("yt") ||
                 lowId.startsWith("youtube") || lowId.startsWith("sc_") ||
-                lowId.startsWith("ext_")
+                lowId.startsWith("ext_") || lowGenre.contains("youtube") || isYtVidId
         }
 
     fun qualityBadgeLabel(maxBitRateSetting: Int = 0): String {

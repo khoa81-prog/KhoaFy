@@ -306,9 +306,17 @@ private fun SourceInfoBadgeButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val lowId = song.id.lowercase()
-    val isYtm = lowId.startsWith("ytm_")
-    val isYt = !isYtm && (lowId.startsWith("yt_") || lowId.startsWith("youtube") || song.isOnlineSource)
+    val lowId = song.id.trim().lowercase()
+    val lowCov = song.coverArtId?.trim()?.lowercase().orEmpty()
+    val lowGenre = song.genre.trim().lowercase()
+    val lowPath = song.path.trim().lowercase()
+    val isOnline = !lowId.startsWith("hdd") && !lowCov.startsWith("hdd") && song.isOnlineSource
+    val isYt = isOnline && (
+        lowGenre == "youtube" ||
+            lowId.startsWith("yt_") ||
+            (lowPath.contains("youtube/") && !lowPath.contains("youtube music"))
+        )
+    val isYtm = isOnline && !isYt
 
     val bgCol = when {
         isYtm -> Color(0xFFE5192D).copy(alpha = 0.90f)
@@ -2365,7 +2373,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.6.6", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.6.7", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
