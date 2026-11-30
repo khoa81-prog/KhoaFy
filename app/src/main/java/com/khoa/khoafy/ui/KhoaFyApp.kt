@@ -2203,11 +2203,55 @@ fun SettingsScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                     }
+                    val cacheScope = rememberCoroutineScope()
+                    val maxCacheLabel = when (state.settings.audioCacheMaxMb) {
+                        256 -> "256 MB"
+                        1024 -> "1 GB"
+                        else -> "512 MB"
+                    }
                     Text(
-                        str.audioCacheUsed(String.format("%.1f", audioCacheMb)),
+                        str.audioCacheUsed(String.format("%.1f", audioCacheMb), maxCacheLabel),
                         color = SpotifyTextSecondary,
                         fontSize = 13.sp
                     )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            str.audioCacheLimitTitle,
+                            color = SpotifyTextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val cacheOpts = listOf(256 to "256 MB", 512 to "512 MB", 1024 to "1 GB")
+                            cacheOpts.forEach { (mbVal, lbl) ->
+                                val sel = state.settings.audioCacheMaxMb == mbVal
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (sel) SpotifyGreen else SpotifySurfaceLight)
+                                        .clickable {
+                                            if (!sel) {
+                                                player.updateSettings(state.settings.copy(audioCacheMaxMb = mbVal))
+                                                cacheScope.launch {
+                                                    withContext(Dispatchers.IO) {
+                                                        AudioCacheManager.updateMaxCacheSizeMb(ctx, mbVal)
+                                                    }
+                                                    audioCacheMb = AudioCacheManager.getCacheSizeBytes(ctx) / (1024.0 * 1024.0)
+                                                }
+                                            }
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                                ) {
+                                    Text(
+                                        lbl,
+                                        color = if (sel) Color.Black else SpotifyTextPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
                     if (cacheClearedMsg != null) {
                         Text(cacheClearedMsg!!, color = SpotifyGreen, fontSize = 13.sp)
                     }
@@ -2403,7 +2447,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.7.5", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.7.6", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }

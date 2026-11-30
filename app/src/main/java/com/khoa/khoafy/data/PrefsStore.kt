@@ -57,6 +57,7 @@ class PrefsStore(context: Context) {
             .putBoolean("waveform_seek_bar", settings.waveformSeekBar)
             .putInt("crossfade_seconds", settings.crossfadeSeconds)
             .putBoolean("sync_play_queue", settings.syncPlayQueue)
+            .putInt("audio_cache_max_mb", settings.audioCacheMaxMb)
             .apply()
     }
 
@@ -91,7 +92,10 @@ class PrefsStore(context: Context) {
             uiStyle = prefs.getString("ui_style", null) ?: if (prefs.getBoolean("liquid_glass_ui", false)) "liquid_glass" else "material_you",
             waveformSeekBar = prefs.getBoolean("waveform_seek_bar", false),
             crossfadeSeconds = prefs.getInt("crossfade_seconds", 0).coerceIn(0, 10),
-            syncPlayQueue = prefs.getBoolean("sync_play_queue", false)
+            syncPlayQueue = prefs.getBoolean("sync_play_queue", false),
+            audioCacheMaxMb = prefs.getInt("audio_cache_max_mb", 512).let {
+                if (it in setOf(256, 512, 1024)) it else 512
+            }
         )
     }
 

@@ -7,26 +7,108 @@ import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.CacheEvictor
+import androidx.media3.datasource.cache.CacheSpan
 import androidx.media3.datasource.cache.CacheWriter
-import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import com.khoa.khoafy.data.PrefsStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import java.io.File
+import java.util.TreeSet
 import java.util.concurrent.TimeUnit
+
+@OptIn(UnstableApi::class)
+private class DynamicLruCacheEvictor(initialMaxBytes: Long) : CacheEvictor {
+
+    @Volatile
+    var maxBytes: Long = initialMaxBytes
+
+    private val lock = Any()
+    private val leastRecentlyUsed = TreeSet<CacheSpan> { lhs, rhs ->
+        val d = lhs.lastTouchTimestamp - rhs.lastTouchTimestamp
+        if (d == 0L) lhs.compareTo(rhs) else if (d < 0L) -1 else 1
+    }
+    private var currentSize: Long = 0L
+
+    override fun requiresCacheSpanTouches(): Boolean = true
+
+    override fun onCacheInitialized() {
+        // No-op
+    }
+
+    override fun onStartFile(cache: Cache, key: String, position: Long, length: Long) {
+        if (length != C.LENGTH_UNSET.toLong()) {
+            evictCache(cache, length)
+        }
+    }
+
+    override fun onSpanAdded(cache: Cache, span: CacheSpan) {
+        synchronized(lock) {
+            leastRecentlyUsed.add(span)
+            currentSize += span.length
+        }
+        evictCache(cache, 0L)
+    }
+
+    override fun onSpanRemoved(cache: Cache, span: CacheSpan) {
+        synchronized(lock) {
+            if (leastRecentlyUsed.remove(span)) {
+                currentSize -= span.length
+                if (currentSize < 0L) currentSize = 0L
+            }
+        }
+    }
+
+    override fun onSpanTouched(cache: Cache, oldSpan: CacheSpan, newSpan: CacheSpan) {
+        onSpanRemoved(cache, oldSpan)
+        onSpanAdded(cache, newSpan)
+    }
+
+    fun updateLimitAndTrim(cache: Cache, newMaxBytes: Long) {
+        maxBytes = newMaxBytes
+        evictCache(cache, 0L)
+    }
+
+    private fun evictCache(cache: Cache, requiredSpace: Long) {
+        var guard = 0
+        while (guard < 4096) {
+            val oldest: CacheSpan? = synchronized(lock) {
+                if (currentSize + requiredSpace > maxBytes && leastRecentlyUsed.isNotEmpty()) {
+                    leastRecentlyUsed.first()
+                } else {
+                    null
+                }
+            }
+            if (oldest == null) break
+            val beforeSize = synchronized(lock) { currentSize }
+            runCatching { cache.removeSpan(oldest) }
+            val afterSize = synchronized(lock) { currentSize }
+            if (afterSize >= beforeSize) {
+                // Span may be locked by active playback; stop to prevent spinning
+                break
+            }
+            guard++
+        }
+    }
+}
 
 @OptIn(UnstableApi::class)
 object AudioCacheManager {
 
-    private const val MAX_CACHE_BYTES = 512L * 1024L * 1024L // 512 MB LRU disk cache
+    const val DEFAULT_CACHE_MB = 512
 
     @Volatile
     private var simpleCache: SimpleCache? = null
+
+    @Volatile
+    private var cacheEvictor: DynamicLruCacheEvictor? = null
 
     @Volatile
     private var activeWriter: CacheWriter? = null
@@ -62,20 +144,37 @@ object AudioCacheManager {
             .build()
     }
 
+    private fun sanitizeLimitMb(mb: Int): Int =
+        if (mb in setOf(256, 512, 1024)) mb else DEFAULT_CACHE_MB
+
     fun getCache(context: Context): SimpleCache {
         return simpleCache ?: synchronized(this) {
             simpleCache ?: run {
-                val cacheDir = File(context.applicationContext.cacheDir, "khoafy_audio_cache")
-                val evictor = LeastRecentlyUsedCacheEvictor(MAX_CACHE_BYTES)
-                val dbProvider = StandaloneDatabaseProvider(context.applicationContext)
+                val appCtx = context.applicationContext
+                val savedMb = runCatching {
+                    sanitizeLimitMb(PrefsStore(appCtx).loadSettings().audioCacheMaxMb)
+                }.getOrDefault(DEFAULT_CACHE_MB)
+                val cacheDir = File(appCtx.cacheDir, "khoafy_audio_cache")
+                val evictor = DynamicLruCacheEvictor(savedMb.toLong() * 1024L * 1024L)
+                cacheEvictor = evictor
+                val dbProvider = StandaloneDatabaseProvider(appCtx)
                 SimpleCache(cacheDir, evictor, dbProvider).also { simpleCache = it }
             }
         }
     }
 
+    fun updateMaxCacheSizeMb(context: Context, maxMb: Int) {
+        val validMb = sanitizeLimitMb(maxMb)
+        val newLimitBytes = validMb.toLong() * 1024L * 1024L
+        runCatching {
+            val cache = getCache(context)
+            cacheEvictor?.updateLimitAndTrim(cache, newLimitBytes)
+        }
+    }
+
     fun buildCacheDataSourceFactory(context: Context): CacheDataSource.Factory {
         val upstreamFactory = OkHttpDataSource.Factory(audioStreamOkHttpClient)
-            .setUserAgent("KhoaFy/1.7.5 (Android)")
+            .setUserAgent("KhoaFy/1.7.6 (Android)")
         return CacheDataSource.Factory()
             .setCache(getCache(context))
             .setUpstreamDataSourceFactory(upstreamFactory)

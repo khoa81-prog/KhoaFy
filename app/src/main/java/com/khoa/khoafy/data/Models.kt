@@ -54,7 +54,8 @@ data class AppSettings(
     val uiStyle: String = "material_you", // "classic", "liquid_glass", "material_you"
     val waveformSeekBar: Boolean = false,
     val crossfadeSeconds: Int = 0, // 0 = Off (Gapless only), 2, 4, 6, 8
-    val syncPlayQueue: Boolean = false // Default OFF so banner doesn't nag
+    val syncPlayQueue: Boolean = false, // Default OFF so banner doesn't nag
+    val audioCacheMaxMb: Int = 512 // Local audio disk cache limit: 256, 512 (default), or 1024 MB (1 GB)
 )
 
 data class RemotePlayQueue(

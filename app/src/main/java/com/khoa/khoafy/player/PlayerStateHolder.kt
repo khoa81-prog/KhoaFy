@@ -315,12 +315,18 @@ class PlayerStateHolder(
     }
 
     fun updateSettings(newSettings: AppSettings) {
+        val prevCacheMb = _state.value.settings.audioCacheMaxMb
         prefs.saveSettings(newSettings)
         _state.value = _state.value.copy(
             settings = newSettings,
             remotePlayQueue = if (newSettings.syncPlayQueue) _state.value.remotePlayQueue else null
         )
         AudioEffectsManager.applySettings(newSettings)
+        if (newSettings.audioCacheMaxMb != prevCacheMb) {
+            scope.launch(Dispatchers.IO) {
+                AudioCacheManager.updateMaxCacheSizeMb(context, newSettings.audioCacheMaxMb)
+            }
+        }
     }
 
     fun clearLocalHistory() {

@@ -1,6 +1,6 @@
-# KhoaFy v1.7.5 (Native MediaStyle Notification & Lock-Screen Controls While Casting via Google Cast / DLNA)
+# KhoaFy v1.7.6 (Configurable Local Audio Cache: 256 MB / 512 MB / 1 GB)
 
-## Sửa lỗi trong v1.7.5
-- **Giữ đầy đủ bảng điều khiển thông báo (Notification & Màn hình khóa) khi đang Cast qua Google Cast hoặc DLNA**:
-  - Thêm `RemoteCastNotificationManager` dùng `MediaSession` + `Notification.MediaStyle` gốc của Android để tự động hiển thị thẻ điều khiển nhạc đầy đủ (ảnh bìa, tên bài, tên ca sĩ + tên loa đang Cast, thanh tiến trình tua được và các nút **Trước / Phát-Tạm dừng / Tiếp / Ngắt Cast**) khi đang phát qua Google Cast (Nest Hub, loa thông minh, TV) hoặc loa DLNA (Edifier MS50A).
-  - Tắt thông báo mặc định chưa cấu hình của Google Cast SDK trong `CastOptionsProvider` để tránh xung đột hoặc trùng lặp thông báo; khi tắt Cast tự động trả quyền điều khiển mượt về trình phát nội bộ.
+## Nâng cấp trong v1.7.6
+- **Tùy chọn dung lượng bộ nhớ đệm nhạc trên máy (`Local Audio Cache`) trong Cài đặt**:
+  - Hỗ trợ chọn nhanh 3 mức **256 MB**, **512 MB (mặc định)** và **1 GB** ngay trong mục **Cài đặt → Bộ nhớ đệm & Tăng tốc phát**.
+  - Dùng bộ dọn cache động (`DynamicLruCacheEvictor`) áp dụng ngay lập tức mà không cần khởi động lại app (nếu giảm mức từ 1 GB xuống 256 MB sẽ tự dọn bớt các bản đệm cũ nhất ngay lập tức).
