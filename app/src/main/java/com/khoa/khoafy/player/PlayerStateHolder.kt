@@ -240,9 +240,9 @@ class PlayerStateHolder(
                             c.volume = 1f
                         }
 
-                        // Periodic PlayQueue Sync to server (every 15s while playing)
+                        // Periodic PlayQueue Sync to server (only when enabled in Settings)
                         val nowMs = System.currentTimeMillis()
-                        if (playing && nowMs - lastQueueSyncMs > 15_000L && curTrackId != null) {
+                        if (_state.value.settings.syncPlayQueue && playing && nowMs - lastQueueSyncMs > 15_000L && curTrackId != null) {
                             lastQueueSyncMs = nowMs
                             syncPlayQueueToServer()
                         }
@@ -255,7 +255,10 @@ class PlayerStateHolder(
 
     fun updateSettings(newSettings: AppSettings) {
         prefs.saveSettings(newSettings)
-        _state.value = _state.value.copy(settings = newSettings)
+        _state.value = _state.value.copy(
+            settings = newSettings,
+            remotePlayQueue = if (newSettings.syncPlayQueue) _state.value.remotePlayQueue else null
+        )
         AudioEffectsManager.applySettings(newSettings)
     }
 
@@ -432,6 +435,7 @@ class PlayerStateHolder(
     }
 
     fun syncPlayQueueToServer() {
+        if (!_state.value.settings.syncPlayQueue) return
         val client = activeClient ?: return
         val st = _state.value
         val cur = st.currentSong ?: return
@@ -444,6 +448,10 @@ class PlayerStateHolder(
     }
 
     fun fetchRemotePlayQueue(client: SubsonicClient) {
+        if (!_state.value.settings.syncPlayQueue) {
+            _state.value = _state.value.copy(remotePlayQueue = null)
+            return
+        }
         scope.launch {
             val remote = client.getPlayQueue()
             if (remote != null && remote.songs.isNotEmpty()) {
@@ -905,10 +913,10 @@ class PlayerStateHolder(
      * Plays a single chosen song (e.g. from Search) immediately at 0ms delay,
      * then automatically fetches & appends similar songs (Radio) so playback continues seamlessly.
      */
-    fun playSingleWithRadio(client: SubsonicClient, song: Song) {
+    fun playSingleWithRadio(client: SubsonicClient, song: Song, forceRadio: Boolean = false) {
         radioJob?.cancel()
         playQueue(client, listOf(song), 0)
-        if (_state.value.settings.autoPlaySimilar) {
+        if (forceRadio || _state.value.settings.autoPlaySimilar) {
             appendSimilarSongsFor(client, song)
         }
     }

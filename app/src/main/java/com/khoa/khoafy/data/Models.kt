@@ -53,7 +53,8 @@ data class AppSettings(
     val liquidGlass: Boolean = false,
     val uiStyle: String = "material_you", // "classic", "liquid_glass", "material_you"
     val waveformSeekBar: Boolean = false,
-    val crossfadeSeconds: Int = 0 // 0 = Off (Gapless only), 2, 4, 6, 8
+    val crossfadeSeconds: Int = 0, // 0 = Off (Gapless only), 2, 4, 6, 8
+    val syncPlayQueue: Boolean = false // Default OFF so banner doesn't nag
 )
 
 data class RemotePlayQueue(

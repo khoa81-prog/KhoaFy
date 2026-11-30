@@ -56,6 +56,7 @@ class PrefsStore(context: Context) {
             .putString("ui_style", settings.uiStyle)
             .putBoolean("waveform_seek_bar", settings.waveformSeekBar)
             .putInt("crossfade_seconds", settings.crossfadeSeconds)
+            .putBoolean("sync_play_queue", settings.syncPlayQueue)
             .apply()
     }
 
@@ -89,7 +90,8 @@ class PrefsStore(context: Context) {
             liquidGlass = (prefs.getString("ui_style", null) ?: if (prefs.getBoolean("liquid_glass_ui", false)) "liquid_glass" else "material_you") == "liquid_glass",
             uiStyle = prefs.getString("ui_style", null) ?: if (prefs.getBoolean("liquid_glass_ui", false)) "liquid_glass" else "material_you",
             waveformSeekBar = prefs.getBoolean("waveform_seek_bar", false),
-            crossfadeSeconds = prefs.getInt("crossfade_seconds", 0).coerceIn(0, 10)
+            crossfadeSeconds = prefs.getInt("crossfade_seconds", 0).coerceIn(0, 10),
+            syncPlayQueue = prefs.getBoolean("sync_play_queue", false)
         )
     }
 

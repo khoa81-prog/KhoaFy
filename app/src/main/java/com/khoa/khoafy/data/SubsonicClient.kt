@@ -441,46 +441,159 @@ class SubsonicClient(val config: ServerConfig) {
         }
     }
 
-    suspend fun getSimilarSongs(seed: Song, count: Int = 20): List<Song> {
-        val collected = LinkedHashMap<String, Song>()
+    suspend fun getSimilarSongs(seed: Song, count: Int = 20): List<Song> = coroutineScope {
+        val seedArtistClean = seed.artist.trim()
+        val hasValidArtist = seedArtistClean.isNotBlank() &&
+            !seedArtistClean.equals("Nghệ sĩ không rõ", ignoreCase = true) &&
+            !seedArtistClean.equals("Unknown Artist", ignoreCase = true) &&
+            !seedArtistClean.equals("Various Artists", ignoreCase = true)
 
-        // 1. Subsonic / Mirasonic getSimilarSongs2.view
-        runCatching {
-            val sub = getJson("getSimilarSongs2.view", mapOf("id" to seed.id, "count" to count.toString()))
-            val arr = sub.optJSONObject("similarSongs2")?.optJSONArray("song")
-            parseSongs(arr)
-        }.getOrDefault(emptyList()).forEach { s ->
-            if (s.id != seed.id) collected[s.id] = s
+        fun normTitle(t: String): String = t.lowercase()
+            .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+        fun isSpammyEmojiTitle(t: String): Boolean {
+            val trimmed = t.trim()
+            if (trimmed.isEmpty()) return false
+            val firstCp = trimmed.codePointAt(0)
+            // Emojis / dingbats / pictographs used by YouTube AI-music spam channels
+            return firstCp >= 0x1F300 || firstCp in 0x2600..0x27BF
         }
 
-        // 2. Fallback to getSimilarSongs.view
-        if (collected.size < 5) {
-            runCatching {
-                val sub = getJson("getSimilarSongs.view", mapOf("id" to seed.id, "count" to count.toString()))
-                val arr = sub.optJSONObject("similarSongs")?.optJSONArray("song")
-                parseSongs(arr)
-            }.getOrDefault(emptyList()).forEach { s ->
-                if (s.id != seed.id) collected[s.id] = s
+        val seedTitleNorm = normTitle(seed.title)
+
+        // 1. Fetch Seed Artist's top tracks AND Server Similar Songs in parallel for speed & accuracy
+        val dArtistTop = async {
+            if (!hasValidArtist) return@async emptyList<Song>()
+            withTimeoutOrNull(5500L) {
+                runCatching {
+                    val topSub = getJson("getTopSongs.view", mapOf("artist" to seedArtistClean, "count" to "25"))
+                    parseSongs(topSub.optJSONObject("topSongs")?.optJSONArray("song"))
+                }.getOrDefault(emptyList())
+            }.orEmpty().filter { s ->
+                s.id != seed.id &&
+                    normTitle(s.title) != seedTitleNorm &&
+                    songMatchesArtist(s, seedArtistClean) &&
+                    !isSpammyEmojiTitle(s.title)
             }
         }
 
-        // 3. Fallback to searching same artist on Mirasonic (YouTube Music + HDD)
-        if (collected.size < 8 && seed.artist.isNotBlank() && seed.artist != "Nghệ sĩ không rõ") {
-            searchOnline(seed.artist, songCount = 20).forEach { s ->
-                if (s.id != seed.id && !s.title.equals(seed.title, ignoreCase = true)) {
-                    collected[s.id] = s
+        val dRawSimilar = async {
+            val fetchCount = (count * 2).coerceIn(25, 45)
+            val primary = withTimeoutOrNull(6500L) {
+                runCatching {
+                    val sub = getJson("getSimilarSongs2.view", mapOf("id" to seed.id, "count" to fetchCount.toString()))
+                    parseSongs(sub.optJSONObject("similarSongs2")?.optJSONArray("song"))
+                }.getOrDefault(emptyList())
+            }.orEmpty()
+            if (primary.size >= 5) {
+                primary
+            } else {
+                val fallback = withTimeoutOrNull(5500L) {
+                    runCatching {
+                        val sub = getJson("getSimilarSongs.view", mapOf("id" to seed.id, "count" to fetchCount.toString()))
+                        parseSongs(sub.optJSONObject("similarSongs")?.optJSONArray("song"))
+                    }.getOrDefault(emptyList())
+                }.orEmpty()
+                (primary + fallback).distinctBy { it.id }
+            }
+        }
+
+        val artistPool = dArtistTop.await().distinctBy { normTitle(it.title) }.toMutableList()
+        val rawSimilar = dRawSimilar.await().filter { s ->
+            s.id != seed.id && normTitle(s.title) != seedTitleNorm
+        }
+
+        // 2. Anti-Hijack Spam Filter: detect if a single unrelated artist/channel hijacked YouTube Radio (e.g. 5+ tracks from one AI channel)
+        val nonSeedArtistCounts = HashMap<String, Int>()
+        rawSimilar.forEach { s ->
+            if (!hasValidArtist || !songMatchesArtist(s, seedArtistClean)) {
+                val k = s.artist.trim().lowercase()
+                if (k.isNotBlank()) {
+                    nonSeedArtistCounts[k] = (nonSeedArtistCounts[k] ?: 0) + 1
+                }
+            }
+        }
+        val hijackerThreshold = (rawSimilar.size * 0.30f).toInt().coerceAtLeast(4)
+        val hijackerArtists = nonSeedArtistCounts.filter { (_, c) -> c >= hijackerThreshold }.keys
+
+        // Filter similar pool: drop spam hijackers, drop emoji-clickbait spam, cap max 2 songs per non-seed artist!
+        val perArtistCap = HashMap<String, Int>()
+        val cleanSimilarPool = mutableListOf<Song>()
+        val seenTitles = hashSetOf(seedTitleNorm)
+
+        rawSimilar.forEach { s ->
+            val tNorm = normTitle(s.title)
+            if (tNorm in seenTitles) return@forEach
+            val isSameArtist = hasValidArtist && songMatchesArtist(s, seedArtistClean)
+            if (isSameArtist) {
+                if (!isSpammyEmojiTitle(s.title)) {
+                    seenTitles.add(tNorm)
+                    artistPool.add(s)
+                }
+                return@forEach
+            }
+            val aKey = s.artist.trim().lowercase()
+            if (aKey in hijackerArtists) return@forEach
+            if (isSpammyEmojiTitle(s.title)) return@forEach
+            val curCnt = perArtistCap[aKey] ?: 0
+            if (curCnt >= 2) return@forEach
+            perArtistCap[aKey] = curCnt + 1
+            seenTitles.add(tNorm)
+            cleanSimilarPool.add(s)
+        }
+
+        // 3. If clean pools are still thin, supplement with seed artist & vibe search
+        if (artistPool.size + cleanSimilarPool.size < (count / 2).coerceAtLeast(8) && hasValidArtist) {
+            val extra = withTimeoutOrNull(5500L) {
+                searchOnline(seedArtistClean, songCount = 25)
+            }.orEmpty()
+            extra.forEach { s ->
+                val tNorm = normTitle(s.title)
+                if (s.id != seed.id && tNorm !in seenTitles && !isSpammyEmojiTitle(s.title)) {
+                    seenTitles.add(tNorm)
+                    if (songMatchesArtist(s, seedArtistClean)) {
+                        artistPool.add(s)
+                    } else {
+                        val aKey = s.artist.trim().lowercase()
+                        val curCnt = perArtistCap[aKey] ?: 0
+                        if (curCnt < 2) {
+                            perArtistCap[aKey] = curCnt + 1
+                            cleanSimilarPool.add(s)
+                        }
+                    }
                 }
             }
         }
 
-        // 4. Final safety fallback so Radio never ends empty
-        if (collected.size < 5) {
-            getRandomSongs(count).forEach { s ->
-                if (s.id != seed.id) collected[s.id] = s
+        // 4. Interleave naturally: ~45% Seed Artist's signature tracks + ~55% Diverse Similar Artists
+        val distinctArtistPool = artistPool.distinctBy { it.id }.shuffled()
+        val result = LinkedHashMap<String, Song>()
+        var aIdx = 0
+        var sIdx = 0
+        while (result.size < count && (aIdx < distinctArtistPool.size || sIdx < cleanSimilarPool.size)) {
+            if (aIdx < distinctArtistPool.size) {
+                val track = distinctArtistPool[aIdx++]
+                result[track.id] = track
+            }
+            if (result.size >= count) break
+            repeat(2) {
+                if (result.size < count && sIdx < cleanSimilarPool.size) {
+                    val track = cleanSimilarPool[sIdx++]
+                    result[track.id] = track
+                }
             }
         }
 
-        return collected.values.toList().take(count)
+        // 5. Final safety fallback only if completely empty
+        if (result.size < 4) {
+            getRandomSongs(count).forEach { s ->
+                if (s.id != seed.id && result.size < count) result[s.id] = s
+            }
+        }
+
+        result.values.toList().take(count)
     }
 
     suspend fun searchOnline(query: String, songCount: Int = 35): List<Song> = runCatching {

@@ -1957,11 +1957,7 @@ fun SettingsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable {
-                                player.syncPlayQueueToServer()
-                                player.fetchRemotePlayQueue(client)
-                            }
-                            .padding(vertical = 14.dp),
+                            .padding(vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(Icons.Rounded.Sync, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(22.dp))
@@ -1970,7 +1966,20 @@ fun SettingsScreen(
                             Text(str.syncQueueNowBtn, color = SpotifyTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                             Text(str.resumeFromOtherDevice, color = SpotifyTextSecondary, fontSize = 12.sp)
                         }
-                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = SpotifyTextSecondary)
+                        Switch(
+                            checked = state.settings.syncPlayQueue,
+                            onCheckedChange = { checked ->
+                                player.updateSettings(state.settings.copy(syncPlayQueue = checked))
+                                if (checked) {
+                                    player.syncPlayQueueToServer()
+                                    player.fetchRemotePlayQueue(client)
+                                }
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.Black,
+                                checkedTrackColor = SpotifyGreen
+                            )
+                        )
                     }
                     HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
                     Row(
@@ -2221,7 +2230,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.6.3", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.6.4", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -3083,7 +3092,7 @@ private fun MainShell(
             onStartRadio = {
                 contextMenuSong = null
                 contextMenuQueueIndex = null
-                player.playSingleWithRadio(client, activeContextSong)
+                player.playSingleWithRadio(client, activeContextSong, forceRadio = true)
             },
             onAddToQueueEnd = {
                 contextMenuSong = null
@@ -3469,7 +3478,7 @@ private fun MainShell(
                             hiddenHomeSections = playbackState.settings.hiddenHomeSections,
                             onShuffleSelfHosted = { shuffleSelfHosted() },
                             onPlaySong = { list, idx -> player.playQueue(client, list, idx) },
-                            onPlayWithRadio = { song -> player.playSingleWithRadio(client, song) },
+                            onPlayWithRadio = { song -> player.playSingleWithRadio(client, song, forceRadio = true) },
                             onPlayNext = handlePlayNext,
                             onOpenAlbum = openAlbum,
                             onOpenPlaylist = openPlaylist,

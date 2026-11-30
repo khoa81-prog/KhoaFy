@@ -1,7 +1,9 @@
-# KhoaFy v1.6.3 (Android Auto Native Support — MediaLibraryService + Voice Search)
+# KhoaFy v1.6.4 (PlayQueue Sync Toggle Default OFF + Anti-Spam Smart Radio)
 
-## Nâng cấp trong v1.6.3
-- **Hỗ trợ chuẩn Android Auto (`MediaLibraryService` + `automotive_app_desc.xml`)**:
-  - Hiện đủ 4 tab duyệt nhạc gốc trên màn hình Android Auto: **Trang chủ** (*Nghe gần đây*, *Bài hát đã thích*, *Nhạc đã tải Offline*, *Phát ngẫu nhiên*), **Playlist**, **Album** và **Nghệ sĩ**.
-  - Tự động nạp trọn danh sách phát khi chạm chọn bài trên màn hình xe để nút chuyển bài trên vô lăng hoạt động liền mạch.
-  - Hỗ trợ **Tìm kiếm bằng giọng nói** (Google Assistant trên Android Auto: *"Phát [tên bài/ca sĩ] trên KhoaFy"*).
+## Nâng cấp trong v1.6.4
+- **Công tắc bật/tắt `Đồng bộ hàng chờ` (Mặc định TẮT)**:
+  - Thêm công tắc bật/tắt trực tiếp trong **Cài đặt → Phát nhạc**. Mặc định để **Tắt** để không tự đồng bộ và không hiện thẻ nhắc *Tiếp tục nghe từ thiết bị khác* gây phiền. Khi cần chỉ việc gạt bật lại.
+- **Sửa thuật toán Radio thông minh cho mục `Đã phát gần đây` & `Radio bài hát` (Chống spam rác YouTube)**:
+  - Bấm bài hát trong **Đã phát gần đây** luôn tự động khởi chạy Radio đúng gu bài đó.
+  - Tự động phát hiện và loại bỏ các kênh rác / nhạc AI spam chiếm hàng chờ (khi 1 nghệ sĩ lạ chiếm ≥ 30% danh sách hoặc tiêu đề gắn emoji spam), giới hạn tối đa **2 bài / mỗi nghệ sĩ tương tự**.
+  - Trộn mượt ~45% bài hay nhất của chính ca sĩ gốc (`getTopSongs.view`) xen kẽ ~55% các nghệ sĩ tương tự sạch để giữ trọn mạch cảm xúc của bài đang nghe.
