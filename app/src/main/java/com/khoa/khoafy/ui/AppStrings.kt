@@ -186,7 +186,8 @@ data class AppStrings(
     val menuSaveToLibrary: String,
     val menuRemoveFromLibrary: String,
     val menuGoToAlbum: String,
-    val menuGoToArtist: String
+    val menuGoToArtist: String,
+    val menuRemoveFromQueue: String
 )
 
 val VietnameseStrings = AppStrings(
@@ -373,7 +374,8 @@ val VietnameseStrings = AppStrings(
     menuSaveToLibrary = "Lưu vào thư viện",
     menuRemoveFromLibrary = "Bỏ khỏi yêu thích",
     menuGoToAlbum = "Chuyển đến đĩa nhạc",
-    menuGoToArtist = "Chuyển đến trang nghệ sĩ"
+    menuGoToArtist = "Chuyển đến trang nghệ sĩ",
+    menuRemoveFromQueue = "Loại bỏ khỏi danh sách chờ"
 )
 
 val EnglishStrings = AppStrings(
@@ -560,7 +562,8 @@ val EnglishStrings = AppStrings(
     menuSaveToLibrary = "Save to library",
     menuRemoveFromLibrary = "Remove from liked",
     menuGoToAlbum = "Go to album",
-    menuGoToArtist = "Go to artist"
+    menuGoToArtist = "Go to artist",
+    menuRemoveFromQueue = "Remove from queue"
 )
 
 val LocalStrings = staticCompositionLocalOf { VietnameseStrings }

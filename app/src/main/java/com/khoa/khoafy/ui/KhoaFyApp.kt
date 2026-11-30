@@ -2221,7 +2221,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.6.1", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.6.2", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -2236,6 +2236,7 @@ fun QueueListContent(
     onJump: (Int) -> Unit,
     onMove: (Int, Int) -> Unit,
     onDeleteAndRefill: (Int) -> Unit,
+    onMoreClick: ((Int, Song) -> Unit)? = null,
     modifier: Modifier = Modifier,
     accentColor: Color = SpotifySurfaceLight
 ) {
@@ -2442,6 +2443,19 @@ fun QueueListContent(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                        if (onMoreClick != null) {
+                            IconButton(
+                                onClick = { onMoreClick(idx, song) },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.MoreVert,
+                                    contentDescription = "Tùy chọn",
+                                    tint = if (isPlayed) Color.White.copy(alpha = 0.25f) else SpotifyTextSecondary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
                         Icon(
                             Icons.Rounded.DragHandle,
                             contentDescription = null,
@@ -2466,6 +2480,7 @@ fun QueueDialog(
     onJump: (Int) -> Unit,
     onMove: (Int, Int) -> Unit,
     onDeleteAndRefill: (Int) -> Unit,
+    onMoreClick: ((Int, Song) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val str = LocalStrings.current
@@ -2490,6 +2505,7 @@ fun QueueDialog(
                 },
                 onMove = onMove,
                 onDeleteAndRefill = onDeleteAndRefill,
+                onMoreClick = onMoreClick,
                 modifier = Modifier.heightIn(max = 440.dp)
             )
         },
@@ -2795,6 +2811,7 @@ private fun MainShell(
     var showQueue by remember { mutableStateOf(false) }
     var songForPlaylistDialog by remember { mutableStateOf<Song?>(null) }
     var contextMenuSong by remember { mutableStateOf<Song?>(null) }
+    var contextMenuQueueIndex by remember { mutableStateOf<Int?>(null) }
 
     // Home & Library Data
     val cacheOwnerKey = "${client.config.url.trim().trimEnd('/')}|${client.config.username.trim().lowercase()}"
@@ -3031,6 +3048,113 @@ private fun MainShell(
         )
     }
 
+    val activeContextSong = contextMenuSong
+    if (activeContextSong != null) {
+        val activeQueueIdx = contextMenuQueueIndex
+        SongContextSheet(
+            song = activeContextSong,
+            client = client,
+            isStarred = activeContextSong.id in playbackState.starredSongIds,
+            isDownloaded = activeContextSong.id in playbackState.downloadedSongIds,
+            isDownloading = activeContextSong.id in playbackState.downloadingSongIds,
+            onPlayNext = {
+                contextMenuSong = null
+                contextMenuQueueIndex = null
+                handlePlayNext(activeContextSong)
+            },
+            onAddToPlaylist = {
+                contextMenuSong = null
+                contextMenuQueueIndex = null
+                songForPlaylistDialog = activeContextSong
+            },
+            onDownload = {
+                contextMenuSong = null
+                contextMenuQueueIndex = null
+                if (activeContextSong.id in playbackState.downloadedSongIds) {
+                    toastInfo = str.alreadyDownloadedMsg to false
+                    toastSeq++
+                } else {
+                    player.downloadSong(client, activeContextSong) { ok ->
+                        toastInfo = (if (ok) str.downloadedMsg else str.downloadFailedMsg) to ok
+                        toastSeq++
+                    }
+                }
+            },
+            onStartRadio = {
+                contextMenuSong = null
+                contextMenuQueueIndex = null
+                player.playSingleWithRadio(client, activeContextSong)
+            },
+            onAddToQueueEnd = {
+                contextMenuSong = null
+                contextMenuQueueIndex = null
+                handleAddToQueueEnd(activeContextSong)
+            },
+            onToggleFavorite = {
+                player.toggleStar(client, activeContextSong)
+            },
+            onGoToAlbum = if (activeContextSong.albumId.isNotBlank() || activeContextSong.album.isNotBlank()) {
+                {
+                    contextMenuSong = null
+                    contextMenuQueueIndex = null
+                    showNowPlaying = false
+                    scope.launch {
+                        detailTitle = activeContextSong.album.ifBlank { activeContextSong.title }
+                        detailSubtitle = activeContextSong.artist.ifBlank { "Album" }
+                        detailCoverUrl = client.getCoverArtUrl(activeContextSong.coverArtId, 400)
+                        detailIsArtist = false
+                        isLoadingDetail = true
+                        detailSongs = if (activeContextSong.albumId.isNotBlank()) {
+                            client.getAlbumSongs(activeContextSong.albumId)
+                        } else {
+                            client.searchOnline(activeContextSong.album, songCount = 20)
+                        }
+                        isLoadingDetail = false
+                    }
+                }
+            } else null,
+            onGoToArtist = if (activeContextSong.artist.isNotBlank()) {
+                {
+                    val artistName = activeContextSong.artist.trim()
+                    contextMenuSong = null
+                    contextMenuQueueIndex = null
+                    showNowPlaying = false
+                    scope.launch {
+                        detailTitle = artistName
+                        detailSubtitle = str.artistLabel
+                        detailCoverUrl = client.getCoverArtUrl(activeContextSong.coverArtId, 500)
+                        detailIsArtist = true
+                        val matchedArtist = allArtists.firstOrNull { it.name.equals(artistName, ignoreCase = true) }
+                        val targetArtistId = activeContextSong.artistId.ifBlank { matchedArtist?.id.orEmpty() }
+                        detailArtistId = targetArtistId
+                        detailArtistCoverArtId = matchedArtist?.coverArtId ?: activeContextSong.coverArtId
+                        isLoadingDetail = true
+                        detailSongs = if (targetArtistId.isNotBlank()) {
+                            client.getArtistSongs(targetArtistId, artistName)
+                        } else {
+                            client.searchOnline(artistName, songCount = 30)
+                        }
+                        if (detailArtistId.isBlank()) {
+                            detailArtistId = detailSongs.firstOrNull { it.artistId.isNotBlank() }?.artistId.orEmpty()
+                        }
+                        isLoadingDetail = false
+                    }
+                }
+            } else null,
+            onRemoveFromQueue = if (activeQueueIdx != null) {
+                {
+                    contextMenuSong = null
+                    contextMenuQueueIndex = null
+                    player.removeQueueAtAndRefill(activeQueueIdx)
+                }
+            } else null,
+            onDismiss = {
+                contextMenuSong = null
+                contextMenuQueueIndex = null
+            }
+        )
+    }
+
     if (showQueue) {
         QueueDialog(
             client = client,
@@ -3038,6 +3162,11 @@ private fun MainShell(
             onJump = { idx -> player.jumpToQueueIndex(idx) },
             onMove = { from, to -> player.moveQueueItem(from, to) },
             onDeleteAndRefill = { idx -> player.removeQueueAtAndRefill(idx) },
+            onMoreClick = { idx, s ->
+                showQueue = false
+                contextMenuQueueIndex = idx
+                contextMenuSong = s
+            },
             onDismiss = { showQueue = false }
         )
     }
@@ -3069,6 +3198,10 @@ private fun MainShell(
             onOpenSleepTimer = { showSleepTimer = true },
             onPlayNext = handlePlayNext,
             onAddToPlaylist = { s -> songForPlaylistDialog = s },
+            onOpenSongMenu = { idx, s ->
+                contextMenuQueueIndex = idx
+                contextMenuSong = s
+            },
             onOpenArtist = { s ->
                 val artistName = s.artist.trim()
                 if (artistName.isNotBlank()) {
@@ -3230,83 +3363,8 @@ private fun MainShell(
         detailSongs = starredData.songs
     }
 
-    val activeContextSong = contextMenuSong
-    if (activeContextSong != null) {
-        SongContextSheet(
-            song = activeContextSong,
-            client = client,
-            isStarred = activeContextSong.id in playbackState.starredSongIds,
-            isDownloaded = activeContextSong.id in playbackState.downloadedSongIds,
-            isDownloading = activeContextSong.id in playbackState.downloadingSongIds,
-            onPlayNext = {
-                contextMenuSong = null
-                handlePlayNext(activeContextSong)
-            },
-            onAddToPlaylist = {
-                contextMenuSong = null
-                songForPlaylistDialog = activeContextSong
-            },
-            onDownload = {
-                contextMenuSong = null
-                if (activeContextSong.id in playbackState.downloadedSongIds) {
-                    toastInfo = str.alreadyDownloadedMsg to false
-                    toastSeq++
-                } else {
-                    player.downloadSong(client, activeContextSong) { ok ->
-                        toastInfo = (if (ok) str.downloadedMsg else str.downloadFailedMsg) to ok
-                        toastSeq++
-                    }
-                }
-            },
-            onStartRadio = {
-                contextMenuSong = null
-                player.playSingleWithRadio(client, activeContextSong)
-            },
-            onAddToQueueEnd = {
-                contextMenuSong = null
-                handleAddToQueueEnd(activeContextSong)
-            },
-            onToggleFavorite = {
-                player.toggleStar(client, activeContextSong)
-            },
-            onGoToAlbum = if (activeContextSong.albumId.isNotBlank() || activeContextSong.album.isNotBlank()) {
-                {
-                    contextMenuSong = null
-                    if (activeContextSong.albumId.isNotBlank()) {
-                        openAlbum(
-                            AlbumItem(
-                                id = activeContextSong.albumId,
-                                name = activeContextSong.album.ifBlank { activeContextSong.title },
-                                artist = activeContextSong.artist,
-                                coverArtId = activeContextSong.coverArtId,
-                                songCount = 0
-                            )
-                        )
-                    } else {
-                        scope.launch {
-                            detailTitle = activeContextSong.album
-                            detailSubtitle = activeContextSong.artist
-                            detailCoverUrl = client.getCoverArtUrl(activeContextSong.coverArtId, 400)
-                            detailIsArtist = false
-                            isLoadingDetail = true
-                            detailSongs = client.searchOnline(activeContextSong.album, songCount = 20)
-                            isLoadingDetail = false
-                        }
-                    }
-                }
-            } else null,
-            onGoToArtist = if (activeContextSong.artist.isNotBlank()) {
-                {
-                    contextMenuSong = null
-                    openArtistFromSong(activeContextSong)
-                }
-            } else null,
-            onDismiss = { contextMenuSong = null }
-        )
-    }
-
     val contentBlock: @Composable (Modifier) -> Unit = { mod ->
-        CompositionLocalProvider(LocalOnSongLongPress provides { s -> contextMenuSong = s }) {
+        CompositionLocalProvider(LocalOnSongLongPress provides { s -> contextMenuQueueIndex = null; contextMenuSong = s }) {
         Column(
             modifier = mod
                 .fillMaxSize()
@@ -6536,6 +6594,7 @@ private fun SongContextSheet(
     onToggleFavorite: () -> Unit,
     onGoToAlbum: (() -> Unit)?,
     onGoToArtist: (() -> Unit)?,
+    onRemoveFromQueue: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val str = LocalStrings.current
@@ -6730,6 +6789,9 @@ private fun SongContextSheet(
                 }
                 if (onGoToArtist != null) {
                     add(Triple(Icons.Rounded.Person, str.menuGoToArtist, onGoToArtist))
+                }
+                if (onRemoveFromQueue != null) {
+                    add(Triple(Icons.Rounded.DeleteOutline, str.menuRemoveFromQueue, onRemoveFromQueue))
                 }
             }
 
@@ -7184,6 +7246,7 @@ private fun PortraitQueueSheet(
     onJump: (Int) -> Unit,
     onMove: (Int, Int) -> Unit,
     onDeleteAndRefill: (Int) -> Unit,
+    onMoreClick: ((Int, Song) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val str = LocalStrings.current
@@ -7290,6 +7353,7 @@ private fun PortraitQueueSheet(
                 onJump = { idx -> onJump(idx) },
                 onMove = onMove,
                 onDeleteAndRefill = onDeleteAndRefill,
+                onMoreClick = onMoreClick,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 accentColor = accentColor
             )
@@ -7307,6 +7371,7 @@ private fun NowPlayingScreen(
     onOpenSleepTimer: () -> Unit,
     onPlayNext: (Song) -> Unit,
     onAddToPlaylist: (Song) -> Unit = {},
+    onOpenSongMenu: (Int?, Song) -> Unit = { _, _ -> },
     onOpenArtist: (Song) -> Unit,
     onShowToast: (String, Boolean) -> Unit,
     onDismiss: () -> Unit
@@ -7402,6 +7467,10 @@ private fun NowPlayingScreen(
             onJump = { idx -> player.jumpToQueueIndex(idx) },
             onMove = { from, to -> player.moveQueueItem(from, to) },
             onDeleteAndRefill = { idx -> player.removeQueueAtAndRefill(idx) },
+            onMoreClick = { idx, s ->
+                showQueueSheetPortrait = false
+                onOpenSongMenu(idx, s)
+            },
             onDismiss = { showQueueSheetPortrait = false }
         )
     }
@@ -7750,6 +7819,7 @@ private fun NowPlayingScreen(
                                 onJump = { idx -> player.jumpToQueueIndex(idx) },
                                 onMove = { from, to -> player.moveQueueItem(from, to) },
                                 onDeleteAndRefill = { idx -> player.removeQueueAtAndRefill(idx) },
+                                onMoreClick = { idx, s -> onOpenSongMenu(idx, s) },
                                 modifier = Modifier.weight(1f).fillMaxWidth(),
                                 accentColor = accentColor
                             )
