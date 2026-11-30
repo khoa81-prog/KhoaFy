@@ -58,6 +58,7 @@ class PrefsStore(context: Context) {
             .putInt("crossfade_seconds", settings.crossfadeSeconds)
             .putBoolean("sync_play_queue", settings.syncPlayQueue)
             .putInt("audio_cache_max_mb", settings.audioCacheMaxMb)
+            .putString("aurral_url", settings.aurralUrl.trim())
             .apply()
     }
 
@@ -93,9 +94,10 @@ class PrefsStore(context: Context) {
             waveformSeekBar = prefs.getBoolean("waveform_seek_bar", true),
             crossfadeSeconds = prefs.getInt("crossfade_seconds", 0).coerceIn(0, 10),
             syncPlayQueue = prefs.getBoolean("sync_play_queue", false),
-            audioCacheMaxMb = prefs.getInt("audio_cache_max_mb", 1024).let {
-                if (it in setOf(256, 512, 1024, 1536, 2048)) it else 1024
-            }
+            audioCacheMaxMb = prefs.getInt("audio_cache_max_mb", 1536).let {
+                if (it in setOf(256, 512, 1024, 1536, 2048, 3072)) it else 1536
+            },
+            aurralUrl = prefs.getString("aurral_url", "")?.trim() ?: ""
         )
     }
 

@@ -6,6 +6,13 @@ import android.app.Activity
 import android.os.Build
 import android.content.Intent
 import android.speech.RecognizerIntent
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
@@ -96,7 +103,8 @@ import java.util.Calendar
 enum class NavTab(val label: String) {
     HOME("Trang chủ"),
     SEARCH("Tìm kiếm"),
-    LIBRARY("Thư viện")
+    LIBRARY("Thư viện"),
+    AURRAL("Aurral")
 }
 
 enum class HomeFilter(val label: String) {
@@ -1948,8 +1956,11 @@ fun SettingsScreen(
                 }
             }
 
-            // 2. Streaming Quality
+            // 2. Streaming Quality (Compact Vertical Dropdown)
             item {
+                var qualityExpanded by remember { mutableStateOf(false) }
+                val currentQualityLabel = bitrateOptions.firstOrNull { it.first == state.settings.maxBitRateKbps }?.second
+                    ?: bitrateOptions.first().second
                 Text(str.sectionAudioQuality, color = SpotifyTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 Spacer(Modifier.height(8.dp))
                 Column(
@@ -1957,29 +1968,55 @@ fun SettingsScreen(
                         .padding(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    bitrateOptions.forEach { (kbps, label) ->
-                        val selected = state.settings.maxBitRateKbps == kbps
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (selected) SpotifyGreen.copy(alpha = 0.16f) else Color.Transparent)
-                                .clickable {
-                                    player.updateSettings(state.settings.copy(maxBitRateKbps = kbps))
-                                }
-                                .padding(horizontal = 12.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(SpotifyGreen.copy(alpha = 0.12f))
+                            .clickable { qualityExpanded = !qualityExpanded }
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            currentQualityLabel,
+                            color = SpotifyGreen,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            if (qualityExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = SpotifyGreen,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    if (qualityExpanded) {
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 2.dp))
+                        bitrateOptions.forEach { (kbps, label) ->
+                            val selected = state.settings.maxBitRateKbps == kbps
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (selected) SpotifyGreen.copy(alpha = 0.16f) else Color.Transparent)
+                                    .clickable {
+                                        player.updateSettings(state.settings.copy(maxBitRateKbps = kbps))
+                                        qualityExpanded = false
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(
                                     label,
                                     color = if (selected) SpotifyGreen else SpotifyTextPrimary,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                    fontSize = 14.sp
+                                    fontSize = 14.sp,
+                                    modifier = Modifier.weight(1f)
                                 )
-                            }
-                            if (selected) {
-                                Icon(Icons.Rounded.Check, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(20.dp))
+                                if (selected) {
+                                    Icon(Icons.Rounded.Check, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(20.dp))
+                                }
                             }
                         }
                     }
@@ -2204,58 +2241,94 @@ fun SettingsScreen(
                         )
                     }
                     val cacheScope = rememberCoroutineScope()
-                    val maxCacheLabel = when (state.settings.audioCacheMaxMb) {
-                        256 -> "256 MB"
-                        512 -> "512 MB"
-                        1536 -> "1.5 GB"
-                        2048 -> "2 GB"
-                        else -> "1 GB"
-                    }
+                    var cacheLimitExpanded by remember { mutableStateOf(false) }
+                    val cacheOpts = listOf(
+                        256 to "256 MB",
+                        512 to "512 MB",
+                        1024 to "1 GB",
+                        1536 to "1.5 GB",
+                        2048 to "2 GB",
+                        3072 to "3 GB"
+                    )
+                    val maxCacheLabel = cacheOpts.firstOrNull { it.first == state.settings.audioCacheMaxMb }?.second ?: "1.5 GB"
                     Text(
                         str.audioCacheUsed(String.format("%.1f", audioCacheMb), maxCacheLabel),
                         color = SpotifyTextSecondary,
                         fontSize = 13.sp
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             str.audioCacheLimitTitle,
                             color = SpotifyTextPrimary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium
                         )
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            val cacheOpts = listOf(
-                                256 to "256 MB",
-                                512 to "512 MB",
-                                1024 to "1 GB",
-                                1536 to "1.5 GB",
-                                2048 to "2 GB"
-                            )
-                            items(cacheOpts) { (mbVal, lbl) ->
-                                val sel = state.settings.audioCacheMaxMb == mbVal
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(if (sel) SpotifyGreen else SpotifySurfaceLight)
-                                        .clickable {
-                                            if (!sel) {
-                                                player.updateSettings(state.settings.copy(audioCacheMaxMb = mbVal))
-                                                cacheScope.launch {
-                                                    withContext(Dispatchers.IO) {
-                                                        AudioCacheManager.updateMaxCacheSizeMb(ctx, mbVal)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(SpotifySurfaceLight.copy(alpha = 0.55f))
+                                .padding(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(SpotifyGreen.copy(alpha = 0.14f))
+                                    .clickable { cacheLimitExpanded = !cacheLimitExpanded }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    maxCacheLabel,
+                                    color = SpotifyGreen,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    if (cacheLimitExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    tint = SpotifyGreen,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            if (cacheLimitExpanded) {
+                                HorizontalDivider(color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 2.dp))
+                                cacheOpts.forEach { (mbVal, lbl) ->
+                                    val sel = state.settings.audioCacheMaxMb == mbVal
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (sel) SpotifyGreen.copy(alpha = 0.16f) else Color.Transparent)
+                                            .clickable {
+                                                cacheLimitExpanded = false
+                                                if (!sel) {
+                                                    player.updateSettings(state.settings.copy(audioCacheMaxMb = mbVal))
+                                                    cacheScope.launch {
+                                                        withContext(Dispatchers.IO) {
+                                                            AudioCacheManager.updateMaxCacheSizeMb(ctx, mbVal)
+                                                        }
+                                                        audioCacheMb = AudioCacheManager.getCacheSizeBytes(ctx) / (1024.0 * 1024.0)
                                                     }
-                                                    audioCacheMb = AudioCacheManager.getCacheSizeBytes(ctx) / (1024.0 * 1024.0)
                                                 }
                                             }
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            lbl,
+                                            color = if (sel) SpotifyGreen else SpotifyTextPrimary,
+                                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                                            fontSize = 14.sp,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (sel) {
+                                            Icon(Icons.Rounded.Check, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(18.dp))
                                         }
-                                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                                ) {
-                                    Text(
-                                        lbl,
-                                        color = if (sel) Color.Black else SpotifyTextPrimary,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp
-                                    )
+                                    }
                                 }
                             }
                         }
@@ -2455,7 +2528,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.7.8", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.7.9", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -3013,6 +3086,9 @@ private fun MainShell(
     val str = LocalStrings.current
     val playbackState by player.state.collectAsState()
     var currentTab by remember { mutableStateOf(NavTab.HOME) }
+    val visibleNavTabs = remember(client.isAdminUser) {
+        if (client.isAdminUser) NavTab.entries else NavTab.entries.filter { it != NavTab.AURRAL }
+    }
     var toastInfo by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var toastSeq by remember { mutableStateOf(0) }
 
@@ -3848,6 +3924,12 @@ private fun MainShell(
                             onPlaySong = { list, idx -> player.playQueue(client, list, idx) },
                             onPlayNext = handlePlayNext
                         )
+                        NavTab.AURRAL -> AurralTab(
+                            savedUrl = playbackState.settings.aurralUrl,
+                            onSaveUrl = { newUrl ->
+                                player.updateSettings(playbackState.settings.copy(aurralUrl = newUrl))
+                            }
+                        )
                     }
                 }
 
@@ -3953,7 +4035,7 @@ private fun MainShell(
                         )
                     }
                     Spacer(Modifier.height(18.dp))
-                    NavTab.entries.forEach { tab ->
+                    visibleNavTabs.forEach { tab ->
                         val selected = currentTab == tab && detailTitle == null
                         Column(
                             modifier = Modifier
@@ -3992,6 +4074,7 @@ private fun MainShell(
                                     NavTab.HOME -> Icons.Rounded.Home
                                     NavTab.SEARCH -> Icons.Rounded.Search
                                     NavTab.LIBRARY -> Icons.Rounded.LibraryMusic
+                                    NavTab.AURRAL -> Icons.Rounded.CloudDownload
                                 },
                                 contentDescription = tab.label,
                                 tint = if (selected) SpotifyGreen else Color.White.copy(alpha = 0.78f),
@@ -4071,7 +4154,7 @@ private fun MainShell(
                     modifier = Modifier.size(30.dp)
                 )
                 Spacer(Modifier.height(20.dp))
-                NavTab.entries.forEach { tab ->
+                visibleNavTabs.forEach { tab ->
                     NavigationRailItem(
                         selected = currentTab == tab && detailTitle == null,
                         onClick = {
@@ -4084,6 +4167,7 @@ private fun MainShell(
                                     NavTab.HOME -> Icons.Rounded.Home
                                     NavTab.SEARCH -> Icons.Rounded.Search
                                     NavTab.LIBRARY -> Icons.Rounded.LibraryMusic
+                                    NavTab.AURRAL -> Icons.Rounded.CloudDownload
                                 },
                                 contentDescription = tab.label
                             )
@@ -4161,7 +4245,7 @@ private fun MainShell(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    NavTab.entries.forEach { tab ->
+                    visibleNavTabs.forEach { tab ->
                         val selected = currentTab == tab && detailTitle == null
                         Column(
                             modifier = Modifier
@@ -4200,6 +4284,7 @@ private fun MainShell(
                                     NavTab.HOME -> Icons.Rounded.Home
                                     NavTab.SEARCH -> Icons.Rounded.Search
                                     NavTab.LIBRARY -> Icons.Rounded.LibraryMusic
+                                    NavTab.AURRAL -> Icons.Rounded.CloudDownload
                                 },
                                 contentDescription = tab.label,
                                 tint = if (selected) SpotifyGreen else Color.White.copy(alpha = 0.78f),
@@ -4228,7 +4313,7 @@ private fun MainShell(
                     containerColor = if (m3Mode) pal.navBarBg else Color(0xFF0E0E0E),
                     tonalElevation = if (m3Mode) 3.dp else 0.dp
                 ) {
-                    NavTab.entries.forEach { tab ->
+                    visibleNavTabs.forEach { tab ->
                         NavigationBarItem(
                             selected = currentTab == tab && detailTitle == null,
                             onClick = {
@@ -4241,6 +4326,7 @@ private fun MainShell(
                                         NavTab.HOME -> Icons.Rounded.Home
                                         NavTab.SEARCH -> Icons.Rounded.Search
                                         NavTab.LIBRARY -> Icons.Rounded.LibraryMusic
+                                        NavTab.AURRAL -> Icons.Rounded.CloudDownload
                                     },
                                     contentDescription = tab.label
                                 )
@@ -4286,6 +4372,326 @@ private fun navTabLabel(tab: NavTab): String {
         NavTab.HOME -> str.navHome
         NavTab.SEARCH -> str.navSearch
         NavTab.LIBRARY -> str.navLibrary
+        NavTab.AURRAL -> str.navAurral
+    }
+}
+
+
+
+private fun normalizeAurralUrl(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.isBlank()) return ""
+    return if (trimmed.startsWith("http://", ignoreCase = true) ||
+        trimmed.startsWith("https://", ignoreCase = true)
+    ) {
+        trimmed
+    } else {
+        "https://$trimmed"
+    }
+}
+
+@Composable
+private fun AurralTab(
+    savedUrl: String,
+    onSaveUrl: (String) -> Unit
+) {
+    val str = LocalStrings.current
+    var urlDraft by remember(savedUrl) { mutableStateOf(savedUrl) }
+    var showEditDialog by remember { mutableStateOf(false) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var canGoBack by remember { mutableStateOf(false) }
+    var canGoForward by remember { mutableStateOf(false) }
+    var isLoading by remember { mutableStateOf(false) }
+    var loadProgress by remember { mutableStateOf(0) }
+    var currentUrl by remember(savedUrl) { mutableStateOf(savedUrl) }
+
+    BackHandler(enabled = savedUrl.isNotBlank() && canGoBack) {
+        webViewRef?.goBack()
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { CookieManager.getInstance().flush() }
+            webViewRef?.destroy()
+            webViewRef = null
+        }
+    }
+
+    if (showEditDialog) {
+        var dialogInput by remember(savedUrl) { mutableStateOf(savedUrl) }
+        AlertDialog(
+            onDismissRequest = { showEditDialog = false },
+            containerColor = SpotifySurface,
+            titleContentColor = SpotifyTextPrimary,
+            textContentColor = SpotifyTextPrimary,
+            title = { Text(str.aurralEditUrlTitle, style = MaterialTheme.typography.titleLarge) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = dialogInput,
+                        onValueChange = { dialogInput = it },
+                        placeholder = { Text(str.aurralUrlPlaceholder, color = SpotifyTextSecondary, fontSize = 13.sp) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = SpotifyGreen,
+                            unfocusedBorderColor = SpotifySurfaceLight,
+                            focusedTextColor = SpotifyTextPrimary,
+                            unfocusedTextColor = SpotifyTextPrimary,
+                            cursorColor = SpotifyGreen
+                        )
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val cleaned = normalizeAurralUrl(dialogInput)
+                        onSaveUrl(cleaned)
+                        showEditDialog = false
+                        if (cleaned.isNotBlank()) {
+                            webViewRef?.loadUrl(cleaned)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen),
+                    shape = RoundedCornerShape(20.dp)
+                ) {
+                    Text(str.aurralSaveBtn, color = Color.Black, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditDialog = false }) {
+                    Text(str.cancelLabel, color = SpotifyTextSecondary)
+                }
+            }
+        )
+    }
+
+    if (savedUrl.isBlank()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(SpotifyBg)
+                .statusBarsPadding()
+                .padding(horizontal = 24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(SpotifySurface)
+                    .padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(SpotifyGreen.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Rounded.CloudDownload,
+                        contentDescription = null,
+                        tint = SpotifyGreen,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+                Text(
+                    str.aurralSetupTitle,
+                    color = SpotifyTextPrimary,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    str.aurralSetupSubtitle,
+                    color = SpotifyTextSecondary,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp
+                )
+                OutlinedTextField(
+                    value = urlDraft,
+                    onValueChange = { urlDraft = it },
+                    placeholder = { Text(str.aurralUrlPlaceholder, color = SpotifyTextSecondary, fontSize = 13.sp) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(
+                        onGo = {
+                            val cleaned = normalizeAurralUrl(urlDraft)
+                            if (cleaned.isNotBlank()) onSaveUrl(cleaned)
+                        }
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = SpotifyGreen,
+                        unfocusedBorderColor = SpotifySurfaceLight,
+                        focusedContainerColor = SpotifyBg,
+                        unfocusedContainerColor = SpotifyBg,
+                        focusedTextColor = SpotifyTextPrimary,
+                        unfocusedTextColor = SpotifyTextPrimary,
+                        cursorColor = SpotifyGreen
+                    )
+                )
+                Button(
+                    enabled = urlDraft.trim().isNotBlank(),
+                    onClick = {
+                        val cleaned = normalizeAurralUrl(urlDraft)
+                        if (cleaned.isNotBlank()) onSaveUrl(cleaned)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen),
+                    shape = RoundedCornerShape(24.dp),
+                    modifier = Modifier.fillMaxWidth().height(46.dp)
+                ) {
+                    Icon(Icons.Rounded.CloudDownload, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(str.aurralSaveAndOpen, color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                }
+            }
+        }
+    } else {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF0D0D0D))
+                .statusBarsPadding()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(SpotifySurface)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = { webViewRef?.goBack() },
+                    enabled = canGoBack,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        tint = if (canGoBack) SpotifyTextPrimary else SpotifyTextSecondary.copy(alpha = 0.35f),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                IconButton(
+                    onClick = { webViewRef?.goForward() },
+                    enabled = canGoForward,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.ArrowForward,
+                        contentDescription = "Forward",
+                        tint = if (canGoForward) SpotifyTextPrimary else SpotifyTextSecondary.copy(alpha = 0.35f),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                IconButton(
+                    onClick = { webViewRef?.reload() },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.Refresh,
+                        contentDescription = "Reload",
+                        tint = SpotifyGreen,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Text(
+                    text = currentUrl.removePrefix("https://").removePrefix("http://"),
+                    color = SpotifyTextSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { showEditDialog = true }
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                )
+                IconButton(
+                    onClick = { showEditDialog = true },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.Edit,
+                        contentDescription = "Edit URL",
+                        tint = SpotifyTextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            if (isLoading && loadProgress in 1..99) {
+                LinearProgressIndicator(
+                    progress = { loadProgress / 100f },
+                    color = SpotifyGreen,
+                    trackColor = SpotifySurfaceLight,
+                    modifier = Modifier.fillMaxWidth().height(2.dp)
+                )
+            }
+
+            AndroidView(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        setBackgroundColor(android.graphics.Color.parseColor("#0D0D0D"))
+                        settings.apply {
+                            javaScriptEnabled = true
+                            domStorageEnabled = true
+                            databaseEnabled = true
+                            useWideViewPort = true
+                            loadWithOverviewMode = true
+                            builtInZoomControls = false
+                            displayZoomControls = false
+                            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                            mediaPlaybackRequiresUserGesture = false
+                        }
+                        runCatching {
+                            val cm = CookieManager.getInstance()
+                            cm.setAcceptCookie(true)
+                            cm.setAcceptThirdPartyCookies(this, true)
+                        }
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView?,
+                                request: WebResourceRequest?
+                            ): Boolean = false
+
+                            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                isLoading = true
+                                if (!url.isNullOrBlank()) currentUrl = url
+                                canGoBack = view?.canGoBack() == true
+                                canGoForward = view?.canGoForward() == true
+                            }
+
+                            override fun onPageFinished(view: WebView?, url: String?) {
+                                isLoading = false
+                                if (!url.isNullOrBlank()) currentUrl = url
+                                canGoBack = view?.canGoBack() == true
+                                canGoForward = view?.canGoForward() == true
+                                runCatching { CookieManager.getInstance().flush() }
+                            }
+                        }
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                loadProgress = newProgress
+                                isLoading = newProgress < 100
+                            }
+                        }
+                        webViewRef = this
+                        loadUrl(savedUrl)
+                    }
+                },
+                update = { wv ->
+                    webViewRef = wv
+                }
+            )
+        }
     }
 }
 

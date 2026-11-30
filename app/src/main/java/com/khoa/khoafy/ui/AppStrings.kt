@@ -197,7 +197,14 @@ data class AppStrings(
     val hddAllLetters: String,
     val menuDeleteFromHdd: String,
     val deleteHddConfirmTitle: String,
-    val deleteHddConfirmBtn: String
+    val deleteHddConfirmBtn: String,
+    val navAurral: String,
+    val aurralSetupTitle: String,
+    val aurralSetupSubtitle: String,
+    val aurralUrlPlaceholder: String,
+    val aurralSaveAndOpen: String,
+    val aurralEditUrlTitle: String,
+    val aurralSaveBtn: String
 )
 
 val VietnameseStrings = AppStrings(
@@ -395,7 +402,14 @@ val VietnameseStrings = AppStrings(
     hddAllLetters = "Tất cả",
     menuDeleteFromHdd = "Xóa vĩnh viễn khỏi ổ cứng HDD",
     deleteHddConfirmTitle = "Xóa nhạc trên ổ cứng HDD?",
-    deleteHddConfirmBtn = "Xóa vĩnh viễn"
+    deleteHddConfirmBtn = "Xóa vĩnh viễn",
+    navAurral = "Aurral",
+    aurralSetupTitle = "Kết nối máy chủ Aurral",
+    aurralSetupSubtitle = "Nhập địa chỉ trang web Aurral của bạn để tải nhạc trực tiếp về ổ cứng HDD. Phiên đăng nhập sẽ được tự động lưu lại cho các lần sau.",
+    aurralUrlPlaceholder = "https://aurral.domain.com",
+    aurralSaveAndOpen = "Lưu & mở Aurral",
+    aurralEditUrlTitle = "Đổi địa chỉ Aurral",
+    aurralSaveBtn = "Lưu"
 )
 
 val EnglishStrings = AppStrings(
@@ -593,7 +607,14 @@ val EnglishStrings = AppStrings(
     hddAllLetters = "All",
     menuDeleteFromHdd = "Delete permanently from HDD",
     deleteHddConfirmTitle = "Delete track from HDD?",
-    deleteHddConfirmBtn = "Delete permanently"
+    deleteHddConfirmBtn = "Delete permanently",
+    navAurral = "Aurral",
+    aurralSetupTitle = "Connect Aurral Server",
+    aurralSetupSubtitle = "Enter your Aurral web URL to download music directly to your server HDD. Your login session will be saved automatically.",
+    aurralUrlPlaceholder = "https://aurral.domain.com",
+    aurralSaveAndOpen = "Save & open Aurral",
+    aurralEditUrlTitle = "Edit Aurral URL",
+    aurralSaveBtn = "Save"
 )
 
 val LocalStrings = staticCompositionLocalOf { VietnameseStrings }
