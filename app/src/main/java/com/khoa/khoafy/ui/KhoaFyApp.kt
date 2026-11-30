@@ -70,6 +70,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -203,6 +204,140 @@ private val AddToQueueBottomIcon: ImageVector by lazy {
             lineTo(20.5f, 16.5f)
         }
     }.build()
+}
+
+
+// Compact crisp source badge button (50% size) placed at bottom-right of Cover Art,
+// replacing the old 'i' button while preserving 100% of Album Info + Song Radio tap behavior.
+private val HddBadgeIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "HddBadge",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        // Hard drive body
+        path(
+            stroke = SolidColor(Color.White),
+            strokeLineWidth = 1.9f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            moveTo(5.5f, 4.5f)
+            lineTo(18.5f, 4.5f)
+            lineTo(18.5f, 19.5f)
+            lineTo(5.5f, 19.5f)
+            close()
+        }
+        // Platter circle
+        path(
+            stroke = SolidColor(Color.White),
+            strokeLineWidth = 1.7f
+        ) {
+            moveTo(12f, 7.2f)
+            arcTo(3.6f, 3.6f, 0f, true, true, 11.99f, 7.2f)
+            close()
+        }
+        // Spindle dot & status bar at bottom
+        path(
+            stroke = SolidColor(Color.White),
+            strokeLineWidth = 1.8f,
+            strokeLineCap = StrokeCap.Round
+        ) {
+            moveTo(12f, 10.7f)
+            lineTo(12f, 10.9f)
+            moveTo(8.5f, 17.0f)
+            lineTo(15.5f, 17.0f)
+        }
+    }.build()
+}
+
+private val YtmBadgeIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "YtmBadge",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        // Outer white ring (YouTube Music style)
+        path(
+            stroke = SolidColor(Color.White),
+            strokeLineWidth = 1.7f
+        ) {
+            moveTo(12f, 5.2f)
+            arcTo(6.8f, 6.8f, 0f, true, true, 11.99f, 5.2f)
+            close()
+        }
+        // Center white play triangle
+        path(fill = SolidColor(Color.White)) {
+            moveTo(10.0f, 8.8f)
+            lineTo(15.6f, 12.0f)
+            lineTo(10.0f, 15.2f)
+            close()
+        }
+    }.build()
+}
+
+private val YtBadgeIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "YtBadge",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        // Play triangle for standard YouTube
+        path(fill = SolidColor(Color.White)) {
+            moveTo(9.4f, 7.8f)
+            lineTo(16.6f, 12.0f)
+            lineTo(9.4f, 16.2f)
+            close()
+        }
+    }.build()
+}
+
+@Composable
+private fun SourceInfoBadgeButton(
+    song: Song,
+    size: Dp,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val lowId = song.id.lowercase()
+    val isYtm = lowId.startsWith("ytm_")
+    val isYt = !isYtm && (lowId.startsWith("yt_") || lowId.startsWith("youtube") || song.isOnlineSource)
+
+    val bgCol = when {
+        isYtm -> Color(0xFFE5192D).copy(alpha = 0.90f)
+        isYt -> Color(0xFFFF0000).copy(alpha = 0.88f)
+        else -> Color(0xFF0F8B6D).copy(alpha = 0.90f)
+    }
+    val badgeShape = if (isYt) RoundedCornerShape(7.dp) else CircleShape
+    val iconVec = when {
+        isYtm -> YtmBadgeIcon
+        isYt -> YtBadgeIcon
+        else -> HddBadgeIcon
+    }
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(badgeShape)
+            .background(bgCol)
+            .border(1.dp, Color.White.copy(alpha = 0.55f), badgeShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            iconVec,
+            contentDescription = contentDescription,
+            tint = Color.White,
+            modifier = Modifier.size(size * 0.68f)
+        )
+    }
 }
 
 enum class LibraryFilter(val label: String) {
@@ -2230,7 +2365,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.6.5", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.6.6", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -7667,23 +7802,15 @@ private fun NowPlayingScreen(
                                         .fillMaxSize()
                                         .clip(RoundedCornerShape(14.dp))
                                 )
-                                Box(
+                                SourceInfoBadgeButton(
+                                    song = song,
+                                    size = 26.dp,
+                                    contentDescription = str.albumInfoTitle,
                                     modifier = Modifier
                                         .align(Alignment.BottomEnd)
-                                        .padding(8.dp)
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.Black.copy(alpha = 0.58f))
-                                        .clickable { showAlbumInfoSheet = true },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Info,
-                                        contentDescription = str.albumInfoTitle,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
+                                        .padding(8.dp),
+                                    onClick = { showAlbumInfoSheet = true }
+                                )
                             }
                         }
 
@@ -7905,23 +8032,15 @@ private fun NowPlayingScreen(
                                         .clip(RoundedCornerShape(14.dp))
                                 )
                                 // Small 'i' Album Info button at bottom-right corner of cover art
-                                Box(
+                                SourceInfoBadgeButton(
+                                    song = song,
+                                    size = 28.dp,
+                                    contentDescription = str.albumInfoTitle,
                                     modifier = Modifier
                                         .align(Alignment.BottomEnd)
-                                        .padding(10.dp)
-                                        .size(30.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.Black.copy(alpha = 0.62f))
-                                        .clickable { showAlbumInfoSheet = true },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Info,
-                                        contentDescription = str.albumInfoTitle,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                }
+                                        .padding(10.dp),
+                                    onClick = { showAlbumInfoSheet = true }
+                                )
                             }
                         }
                     }
