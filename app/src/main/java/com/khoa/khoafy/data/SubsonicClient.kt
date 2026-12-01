@@ -1046,38 +1046,167 @@ class SubsonicClient(val config: ServerConfig) {
         }
     }
 
-    suspend fun getSimilarSongs(seed: Song, count: Int = 20): List<Song> = coroutineScope {
+    private fun extractHddFolderKeys(path: String): Pair<String, String> {
+        val parts = path.replace('\\', '/')
+            .split('/')
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+        if (parts.size < 2) return "" to ""
+        val generic = setOf(
+            "music", "audio", "hdd", "data", "media", "flac", "lossless",
+            "share", "mnt", "storage", "downloads", "download", "library", "songs", "albums"
+        )
+        val dirs = parts.dropLast(1)
+        val leaf = dirs.lastOrNull()?.lowercase()?.takeIf { it !in generic }.orEmpty()
+        val parent = dirs.dropLast(1).lastOrNull()?.lowercase()?.takeIf { it !in generic }.orEmpty()
+        return leaf to parent
+    }
+
+    suspend fun getSimilarSongs(seed: Song, count: Int = 25): List<Song> = coroutineScope {
+        val targetSource = seed.musicSource
         val seedArtistClean = seed.artist.trim()
         val hasValidArtist = seedArtistClean.isNotBlank() &&
             !seedArtistClean.equals("Nghệ sĩ không rõ", ignoreCase = true) &&
             !seedArtistClean.equals("Unknown Artist", ignoreCase = true) &&
             !seedArtistClean.equals("Various Artists", ignoreCase = true)
 
-        fun normTitle(t: String): String = t.lowercase()
+        fun normTitle(t: String): String = stripHddPrefix(t).lowercase()
             .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
             .replace(Regex("\\s+"), " ")
             .trim()
 
-        fun isSpammyEmojiTitle(t: String): Boolean {
-            val trimmed = t.trim()
-            if (trimmed.isEmpty()) return false
-            val firstCp = trimmed.codePointAt(0)
-            // Emojis / dingbats / pictographs used by YouTube AI-music spam channels
-            return firstCp >= 0x1F300 || firstCp in 0x2600..0x27BF
-        }
-
         val seedTitleNorm = normTitle(seed.title)
 
-        // 1. Fetch Seed Artist's top tracks AND Server Similar Songs in parallel for speed & accuracy
+        // =========================================================================
+        // BRANCH 1: STRICTLY HDD-ONLY SMART RADIO (Zero YouTube / YTM mixing!)
+        // =========================================================================
+        if (targetSource == MusicSource.HDD) {
+            val hddLib = getHddLibrary(forceRefresh = false)
+            val allHdd = hddLib.songs.filter { it.musicSource == MusicSource.HDD && it.id != seed.id }
+            val (seedLeafFolder, seedParentFolder) = extractHddFolderKeys(seed.path)
+            val seedGenreLow = seed.genre.trim().lowercase()
+            val genericGenres = setOf("", "unknown", "other", "misc", "music", "audio")
+
+            val seenTitles = hashSetOf(seedTitleNorm)
+            val sameArtistPool = mutableListOf<Song>()
+            val sameFolderPool = mutableListOf<Song>()
+            val sameGenrePool = mutableListOf<Song>()
+
+            // 1a. Same Artist on HDD (highest priority)
+            if (hasValidArtist) {
+                allHdd.filter { songMatchesArtist(it, seedArtistClean) }.shuffled().forEach { s ->
+                    val tn = normTitle(s.title)
+                    if (tn !in seenTitles) {
+                        seenTitles.add(tn)
+                        sameArtistPool.add(s)
+                    }
+                }
+            }
+
+            // 1b. Same HDD Folder / Parent Category (e.g. Nhac Phap, Bolero, Nhac Tru Tinh)
+            if (seedLeafFolder.isNotBlank() || seedParentFolder.isNotBlank()) {
+                val perArtistCap = HashMap<String, Int>()
+                allHdd.shuffled().forEach { s ->
+                    val tn = normTitle(s.title)
+                    if (tn in seenTitles) return@forEach
+                    val (leaf, parent) = extractHddFolderKeys(s.path)
+                    val sameDir = (seedLeafFolder.isNotBlank() && (leaf == seedLeafFolder || parent == seedLeafFolder)) ||
+                        (seedParentFolder.isNotBlank() && (parent == seedParentFolder || leaf == seedParentFolder))
+                    if (sameDir) {
+                        val aKey = s.artist.trim().lowercase()
+                        val c = perArtistCap[aKey] ?: 0
+                        if (c < 3) {
+                            perArtistCap[aKey] = c + 1
+                            seenTitles.add(tn)
+                            sameFolderPool.add(s)
+                        }
+                    }
+                }
+            }
+
+            // 1c. Same Genre (+ similar era/year) on HDD
+            if (seedGenreLow !in genericGenres) {
+                val perArtistCap = HashMap<String, Int>()
+                val genreCandidates = allHdd
+                    .filter { it.genre.trim().lowercase() == seedGenreLow }
+                    .sortedBy { s ->
+                        if (seed.year > 0 && s.year > 0) kotlin.math.abs(s.year - seed.year) else 50
+                    }
+                genreCandidates.forEach { s ->
+                    val tn = normTitle(s.title)
+                    if (tn in seenTitles) return@forEach
+                    val aKey = s.artist.trim().lowercase()
+                    val c = perArtistCap[aKey] ?: 0
+                    if (c < 2) {
+                        perArtistCap[aKey] = c + 1
+                        seenTitles.add(tn)
+                        sameGenrePool.add(s)
+                    }
+                }
+            }
+
+            // 1d. Server fallback (strictly filtered to MusicSource.HDD only!)
+            val secondaryPool = (sameFolderPool + sameGenrePool).toMutableList()
+            if (sameArtistPool.size + secondaryPool.size < count) {
+                val srvHdd = withTimeoutOrNull(5000L) {
+                    runCatching {
+                        val sub = getJson("getSimilarSongs2.view", mapOf("id" to seed.id, "count" to (count * 2).toString()))
+                        parseSongs(sub.optJSONObject("similarSongs2")?.optJSONArray("song"))
+                    }.getOrDefault(emptyList())
+                }.orEmpty().filter { it.musicSource == MusicSource.HDD && it.id != seed.id }
+
+                val perArtistCap = HashMap<String, Int>()
+                srvHdd.forEach { s ->
+                    val tn = normTitle(s.title)
+                    if (tn in seenTitles) return@forEach
+                    if (hasValidArtist && songMatchesArtist(s, seedArtistClean)) {
+                        seenTitles.add(tn)
+                        sameArtistPool.add(s)
+                    } else {
+                        val aKey = s.artist.trim().lowercase()
+                        val c = perArtistCap[aKey] ?: 0
+                        if (c < 2) {
+                            perArtistCap[aKey] = c + 1
+                            seenTitles.add(tn)
+                            secondaryPool.add(s)
+                        }
+                    }
+                }
+            }
+
+            // Interleave ~45% same artist HDD + ~55% same folder/genre HDD
+            val result = LinkedHashMap<String, Song>()
+            var aIdx = 0
+            var sIdx = 0
+            while (result.size < count && (aIdx < sameArtistPool.size || sIdx < secondaryPool.size)) {
+                if (aIdx < sameArtistPool.size) {
+                    val track = sameArtistPool[aIdx++]
+                    result[track.id] = track
+                }
+                if (result.size >= count) break
+                repeat(2) {
+                    if (result.size < count && sIdx < secondaryPool.size) {
+                        val track = secondaryPool[sIdx++]
+                        result[track.id] = track
+                    }
+                }
+            }
+            return@coroutineScope result.values.toList()
+        }
+
+        // =========================================================================
+        // BRANCH 2: STRICTLY YOUTUBE MUSIC or YOUTUBE SMART RADIO (v1.8.1 mechanism, ZERO cross-source mixing!)
+        // =========================================================================
         val dArtistTop = async {
             if (!hasValidArtist) return@async emptyList<Song>()
             withTimeoutOrNull(5500L) {
                 runCatching {
-                    val topSub = getJson("getTopSongs.view", mapOf("artist" to seedArtistClean, "count" to "25"))
+                    val topSub = getJson("getTopSongs.view", mapOf("artist" to seedArtistClean, "count" to "30"))
                     parseSongs(topSub.optJSONObject("topSongs")?.optJSONArray("song"))
                 }.getOrDefault(emptyList())
             }.orEmpty().filter { s ->
-                s.id != seed.id &&
+                s.musicSource == targetSource &&
+                    s.id != seed.id &&
                     normTitle(s.title) != seedTitleNorm &&
                     songMatchesArtist(s, seedArtistClean) &&
                     !isNonMusicSpam(s)
@@ -1085,67 +1214,33 @@ class SubsonicClient(val config: ServerConfig) {
         }
 
         val dRawSimilar = async {
-            val fetchCount = (count * 2).coerceIn(25, 45)
-            // For local HDD tracks, Navidrome's getSimilarSongs2 often falls back to random unrelated HDD tracks (e.g. generic "Pop" genre).
-            // Bridge to YouTube Music's real AI Radio by resolving the matching online seed track first!
-            var radioSeedId = seed.id
-            var bridgedToOnline = false
-            if (!seed.isOnlineSource) {
-                val cleanTitle = stripHddPrefix(seed.title).trim()
-                val query = if (hasValidArtist) "$cleanTitle $seedArtistClean" else cleanTitle
-                if (query.length >= 2) {
-                    val onlineCandidates = withTimeoutOrNull(5000L) {
-                        searchOnline(query, songCount = 10)
-                    }.orEmpty().filter { it.isOnlineSource && !isNonMusicSpam(it) }
-
-                    val bestOnlineSeed = onlineCandidates.firstOrNull { cand ->
-                        (!hasValidArtist || songMatchesArtist(cand, seedArtistClean)) &&
-                            (normTitle(cand.title).contains(seedTitleNorm) || seedTitleNorm.contains(normTitle(cand.title)))
-                    } ?: onlineCandidates.firstOrNull { cand ->
-                        hasValidArtist && songMatchesArtist(cand, seedArtistClean)
-                    } ?: onlineCandidates.firstOrNull()
-
-                    if (bestOnlineSeed != null) {
-                        radioSeedId = bestOnlineSeed.id
-                        bridgedToOnline = true
-                    }
-                }
-            }
-
+            val fetchCount = (count * 2).coerceIn(35, 55)
             val primary = withTimeoutOrNull(6500L) {
                 runCatching {
-                    val sub = getJson("getSimilarSongs2.view", mapOf("id" to radioSeedId, "count" to fetchCount.toString()))
+                    val sub = getJson("getSimilarSongs2.view", mapOf("id" to seed.id, "count" to fetchCount.toString()))
                     parseSongs(sub.optJSONObject("similarSongs2")?.optJSONArray("song"))
                 }.getOrDefault(emptyList())
-            }.orEmpty()
+            }.orEmpty().filter { it.musicSource == targetSource }
 
-            val combined = if (primary.size >= 5) {
+            if (primary.size >= 8) {
                 primary
             } else {
                 val fallback = withTimeoutOrNull(5500L) {
                     runCatching {
-                        val sub = getJson("getSimilarSongs.view", mapOf("id" to radioSeedId, "count" to fetchCount.toString()))
+                        val sub = getJson("getSimilarSongs.view", mapOf("id" to seed.id, "count" to fetchCount.toString()))
                         parseSongs(sub.optJSONObject("similarSongs")?.optJSONArray("song"))
                     }.getOrDefault(emptyList())
-                }.orEmpty()
+                }.orEmpty().filter { it.musicSource == targetSource }
                 (primary + fallback).distinctBy { it.id }
-            }
-
-            // If an HDD track couldn't bridge to YouTube Music Radio, keep ONLY same-artist tracks
-            // instead of letting Navidrome's random genre dump pollute the queue!
-            if (!seed.isOnlineSource && !bridgedToOnline && hasValidArtist) {
-                combined.filter { songMatchesArtist(it, seedArtistClean) }
-            } else {
-                combined
             }
         }
 
         val artistPool = dArtistTop.await().distinctBy { normTitle(it.title) }.toMutableList()
         val rawSimilar = dRawSimilar.await().filter { s ->
-            s.id != seed.id && normTitle(s.title) != seedTitleNorm
+            s.musicSource == targetSource && s.id != seed.id && normTitle(s.title) != seedTitleNorm
         }
 
-        // 2. Anti-Hijack Spam Filter: detect if a single unrelated artist/channel hijacked YouTube Radio (e.g. 5+ tracks from one AI channel)
+        // Anti-Hijack Spam Filter (v1.8.1)
         val nonSeedArtistCounts = HashMap<String, Int>()
         rawSimilar.forEach { s ->
             if (!hasValidArtist || !songMatchesArtist(s, seedArtistClean)) {
@@ -1158,7 +1253,6 @@ class SubsonicClient(val config: ServerConfig) {
         val hijackerThreshold = (rawSimilar.size * 0.30f).toInt().coerceAtLeast(4)
         val hijackerArtists = nonSeedArtistCounts.filter { (_, c) -> c >= hijackerThreshold }.keys
 
-        // Filter similar pool: drop spam hijackers, drop emoji-clickbait spam, cap max 2 songs per non-seed artist!
         val perArtistCap = HashMap<String, Int>()
         val cleanSimilarPool = mutableListOf<Song>()
         val seenTitles = hashSetOf(seedTitleNorm)
@@ -1184,11 +1278,11 @@ class SubsonicClient(val config: ServerConfig) {
             cleanSimilarPool.add(s)
         }
 
-        // 3. If clean pools are still thin, supplement with seed artist & vibe search
-        if (artistPool.size + cleanSimilarPool.size < (count / 2).coerceAtLeast(8) && hasValidArtist) {
+        // Supplement strictly from the SAME source if pool is below target count (20-25)
+        if (artistPool.size + cleanSimilarPool.size < count && hasValidArtist) {
             val extra = withTimeoutOrNull(5500L) {
-                searchOnline(seedArtistClean, songCount = 25)
-            }.orEmpty()
+                searchOnline(seedArtistClean, songCount = 35)
+            }.orEmpty().filter { it.musicSource == targetSource }
             extra.forEach { s ->
                 val tNorm = normTitle(s.title)
                 if (s.id != seed.id && tNorm !in seenTitles && !isNonMusicSpam(s)) {
@@ -1207,7 +1301,7 @@ class SubsonicClient(val config: ServerConfig) {
             }
         }
 
-        // 4. Interleave naturally: ~45% Seed Artist's signature tracks + ~55% Diverse Similar Artists
+        // Interleave ~45% Seed Artist + ~55% Diverse Similar Artists (same source ONLY)
         val distinctArtistPool = artistPool.distinctBy { it.id }.shuffled()
         val result = LinkedHashMap<String, Song>()
         var aIdx = 0
@@ -1225,15 +1319,7 @@ class SubsonicClient(val config: ServerConfig) {
                 }
             }
         }
-
-        // 5. Final safety fallback only if completely empty
-        if (result.size < 4) {
-            getRandomSongs(count).forEach { s ->
-                if (s.id != seed.id && result.size < count) result[s.id] = s
-            }
-        }
-
-        result.values.toList().take(count)
+        result.values.toList()
     }
 
     suspend fun searchOnline(query: String, songCount: Int = 35): List<Song> = runCatching {
@@ -1415,12 +1501,27 @@ class SubsonicClient(val config: ServerConfig) {
         playlistId.ifBlank { cleanName }
     }
 
-    suspend fun addSongToPlaylist(playlistId: String, songId: String): Result<Unit> = runCatching {
+    enum class AddToPlaylistResult { ADDED, ALREADY_EXISTS }
+
+    suspend fun addSongToPlaylist(playlistId: String, song: Song): Result<AddToPlaylistResult> = runCatching {
+        val existing = getPlaylistSongs(playlistId)
+        val targetTitle = stripHddPrefix(song.title).trim().lowercase()
+        val targetArtist = song.artist.trim().lowercase()
+        val alreadyExists = existing.any { ex ->
+            ex.id == song.id || (
+                targetTitle.isNotBlank() &&
+                    stripHddPrefix(ex.title).trim().lowercase() == targetTitle &&
+                    ex.artist.trim().lowercase() == targetArtist
+                )
+        }
+        if (alreadyExists) {
+            return@runCatching AddToPlaylistResult.ALREADY_EXISTS
+        }
         getJsonMulti(
             "updatePlaylist.view",
-            listOf("playlistId" to playlistId, "songIdToAdd" to songId)
+            listOf("playlistId" to playlistId, "songIdToAdd" to song.id)
         )
-        Unit
+        AddToPlaylistResult.ADDED
     }
 
     suspend fun deletePlaylist(playlistId: String): Result<Unit> = runCatching {

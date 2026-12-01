@@ -216,7 +216,8 @@ data class AppStrings(
     val syncSettingsRestoredMsg: String,
     val syncSettingsEmptyMsg: String,
     val movedToPlayNextMsg: String,
-    val alreadyNextInQueueMsg: String
+    val alreadyNextInQueueMsg: String,
+    val alreadyInPlaylistMsg: String
 )
 
 val VietnameseStrings = AppStrings(
@@ -433,7 +434,8 @@ val VietnameseStrings = AppStrings(
     syncSettingsRestoredMsg = "Đã khôi phục toàn bộ cấu hình từ máy chủ.",
     syncSettingsEmptyMsg = "Chưa có bản sao lưu cấu hình nào trên máy chủ.",
     movedToPlayNextMsg = "Đã đưa lên ưu tiên phát tiếp theo",
-    alreadyNextInQueueMsg = "Bài hát đang phát hoặc đã ở vị trí kế tiếp"
+    alreadyNextInQueueMsg = "Bài hát đang phát hoặc đã ở vị trí kế tiếp",
+    alreadyInPlaylistMsg = "Bài hát đã có trong danh sách"
 )
 
 val EnglishStrings = AppStrings(
@@ -650,7 +652,8 @@ val EnglishStrings = AppStrings(
     syncSettingsRestoredMsg = "Account settings restored from server.",
     syncSettingsEmptyMsg = "No saved settings backup found on server.",
     movedToPlayNextMsg = "Moved up to play next",
-    alreadyNextInQueueMsg = "Song is already playing or queued next"
+    alreadyNextInQueueMsg = "Song is already playing or queued next",
+    alreadyInPlaylistMsg = "Song is already in this playlist"
 )
 
 val LocalStrings = staticCompositionLocalOf { VietnameseStrings }

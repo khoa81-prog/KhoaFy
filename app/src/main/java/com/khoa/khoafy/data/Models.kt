@@ -80,6 +80,12 @@ data class HomeCacheSnapshot(
     val allArtists: List<ArtistItem> = emptyList()
 )
 
+enum class MusicSource {
+    HDD,
+    YOUTUBE_MUSIC,
+    YOUTUBE
+}
+
 data class Song(
     val id: String,
     val title: String,
@@ -136,6 +142,21 @@ data class Song(
             return lowId.startsWith("yt") || lowCov.startsWith("yt") ||
                 lowId.startsWith("youtube") || lowId.startsWith("sc_") ||
                 lowId.startsWith("ext_") || lowGenre.contains("youtube") || isYtVidId
+        }
+
+    val musicSource: MusicSource
+        get() {
+            val lowId = id.trim().lowercase()
+            val lowCov = coverArtId?.trim()?.lowercase().orEmpty()
+            if (lowId.startsWith("hdd") || lowCov.startsWith("hdd") || !isOnlineSource) {
+                return MusicSource.HDD
+            }
+            val lowGenre = genre.trim().lowercase()
+            val lowPath = path.trim().lowercase()
+            val isYt = lowGenre == "youtube" ||
+                lowId.startsWith("yt_") ||
+                (lowPath.contains("youtube/") && !lowPath.contains("youtube music"))
+            return if (isYt) MusicSource.YOUTUBE else MusicSource.YOUTUBE_MUSIC
         }
 
     fun qualityBadgeLabel(maxBitRateSetting: Int = 0): String {

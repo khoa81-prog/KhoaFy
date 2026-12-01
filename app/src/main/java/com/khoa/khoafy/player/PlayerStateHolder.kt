@@ -1155,7 +1155,7 @@ class PlayerStateHolder(
             waitUntilPlayingOrTimeout(6_000L)
             delay(600)
             if (_state.value.currentSong?.id != seed.id && queueSongs.none { it.id == seed.id }) return@launch
-            val similar = client.getSimilarSongs(seed, 20)
+            val similar = client.getSimilarSongs(seed, 25)
             if (similar.isEmpty()) return@launch
             // Make sure the user didn't switch to a completely different queue while loading
             val existingIds = queueSongs.map { it.id }.toHashSet()

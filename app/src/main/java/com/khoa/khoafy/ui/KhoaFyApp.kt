@@ -2749,7 +2749,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.8.3", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.8.4", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -3561,14 +3561,21 @@ private fun MainShell(
             onSelectPlaylist = { pl ->
                 songForPlaylistDialog = null
                 scope.launch {
-                    val res = client.addSongToPlaylist(pl.id, targetSongForPl.id)
-                    if (res.isSuccess) {
-                        toastInfo = "${str.addedToPlaylistMsg}: ${pl.name}" to true
-                        toastSeq++
-                        loadAllData()
-                    } else {
-                        toastInfo = "Lỗi thêm vào playlist" to false
-                        toastSeq++
+                    val res = client.addSongToPlaylist(pl.id, targetSongForPl)
+                    when (res.getOrNull()) {
+                        SubsonicClient.AddToPlaylistResult.ADDED -> {
+                            toastInfo = "${str.addedToPlaylistMsg}: ${pl.name}" to true
+                            toastSeq++
+                            loadAllData()
+                        }
+                        SubsonicClient.AddToPlaylistResult.ALREADY_EXISTS -> {
+                            toastInfo = str.alreadyInPlaylistMsg to false
+                            toastSeq++
+                        }
+                        null -> {
+                            toastInfo = "Lỗi thêm vào playlist" to false
+                            toastSeq++
+                        }
                     }
                 }
             },
@@ -4147,6 +4154,7 @@ private fun MainShell(
                             },
                             onOpenLikedSongs = openLikedSongs,
                             onPlaySong = { list, idx -> player.playQueue(client, list, idx) },
+                            onPlaySingleWithRadio = { song -> player.playSingleWithRadio(client, song) },
                             onPlayNext = handlePlayNext
                         )
                         NavTab.AURRAL -> AurralTab(
@@ -6565,6 +6573,7 @@ private fun LibraryTab(
     onToggleStarArtist: (ArtistItem) -> Unit,
     onOpenLikedSongs: () -> Unit,
     onPlaySong: (List<Song>, Int) -> Unit,
+    onPlaySingleWithRadio: (Song) -> Unit,
     onPlayNext: (Song) -> Unit
 ) {
     val str = LocalStrings.current
@@ -7267,12 +7276,12 @@ private fun LibraryTab(
                                         }
                                     }
                                 }
-                                itemsIndexed(songsSlice, key = { _, s -> "hdd_ssg_${s.id}" }) { idx, song ->
+                                itemsIndexed(songsSlice, key = { _, s -> "hdd_ssg_${s.id}" }) { _, song ->
                                     SongRowItem(
                                         song = song,
                                         coverUrl = client.getCoverArtUrl(song.coverArtId, 200),
                                         isPlayingThis = song.id == currentSongId,
-                                        onClick = { onPlaySong(songsSlice, idx) },
+                                        onClick = { onPlaySingleWithRadio(song) },
                                         onPlayNext = { onPlayNext(song) }
                                     )
                                 }
