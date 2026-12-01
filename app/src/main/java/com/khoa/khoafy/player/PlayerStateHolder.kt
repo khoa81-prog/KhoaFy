@@ -600,15 +600,29 @@ class PlayerStateHolder(
         controller?.repeatMode = nextMode
     }
 
-    fun playNextInQueue(client: SubsonicClient, song: Song): Boolean {
-        if (queueSongs.any { it.id == song.id }) {
-            return false
-        }
+    enum class PlayNextResult { ADDED, MOVED_NEXT, ALREADY_NEXT }
+
+    fun playNextInQueue(client: SubsonicClient, song: Song): PlayNextResult {
         if (queueSongs.isEmpty() || _state.value.currentSong == null) {
             playQueue(client, listOf(song), 0)
-            return true
+            return PlayNextResult.ADDED
         }
-        val insertIdx = (_state.value.currentIndex + 1).coerceIn(0, queueSongs.size)
+        val curIdx = _state.value.currentIndex
+        val existingIdx = queueSongs.indexOfFirst { it.id == song.id }
+        if (existingIdx != -1) {
+            // Already playing right now or already queued as the immediate next track
+            if (existingIdx == curIdx || existingIdx == curIdx + 1) {
+                return PlayNextResult.ALREADY_NEXT
+            }
+            val targetIdx = if (existingIdx > curIdx) {
+                (curIdx + 1).coerceIn(0, queueSongs.lastIndex)
+            } else {
+                curIdx.coerceIn(0, queueSongs.lastIndex)
+            }
+            moveQueueItem(existingIdx, targetIdx)
+            return PlayNextResult.MOVED_NEXT
+        }
+        val insertIdx = (curIdx + 1).coerceIn(0, queueSongs.size)
         queueSongs.add(insertIdx, song)
         _state.value = _state.value.copy(queue = queueSongs.toList())
         if (_state.value.activeDlnaDevice == null && castSession == null) {
@@ -618,7 +632,7 @@ class PlayerStateHolder(
                 scheduleNextTrackAudioPreload(_state.value.currentIndex)
             }
         }
-        return true
+        return PlayNextResult.ADDED
     }
 
     fun addToQueueEnd(client: SubsonicClient, song: Song): Boolean {

@@ -12,8 +12,8 @@ android {
         applicationId = "com.khoa.khoafy"
         minSdk = 26
         targetSdk = 34
-        versionCode = 62
-        versionName = "1.8.0"
+        versionCode = 63
+        versionName = "1.8.1"
     }
 
     signingConfigs {

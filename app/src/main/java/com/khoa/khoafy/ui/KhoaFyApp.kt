@@ -2288,27 +2288,72 @@ fun SettingsScreen(
                             .padding(vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        var crossfadeExpanded by remember { mutableStateOf(false) }
+                        val cfOpts = listOf(0 to str.crossfadeOffGapless, 2 to "2s", 4 to "4s", 6 to "6s", 8 to "8s")
+                        val curCfLabel = cfOpts.firstOrNull { it.first == state.settings.crossfadeSeconds }?.second
+                            ?: str.crossfadeOffGapless
                         Text(str.crossfadeTitle, color = SpotifyTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                         Text(str.crossfadeSubtitle, color = SpotifyTextSecondary, fontSize = 12.sp)
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            val cfOpts = listOf(0 to str.crossfadeOffGapless, 2 to "2s", 4 to "4s", 6 to "6s", 8 to "8s")
-                            items(cfOpts) { (sec, lbl) ->
-                                val sel = state.settings.crossfadeSeconds == sec
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(if (sel) SpotifyGreen else SpotifySurfaceLight)
-                                        .clickable {
-                                            player.updateSettings(state.settings.copy(crossfadeSeconds = sec))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(SpotifySurfaceLight.copy(alpha = 0.55f))
+                                .padding(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(SpotifyGreen.copy(alpha = 0.14f))
+                                    .clickable { crossfadeExpanded = !crossfadeExpanded }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    curCfLabel,
+                                    color = SpotifyGreen,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    if (crossfadeExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    tint = SpotifyGreen,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            if (crossfadeExpanded) {
+                                HorizontalDivider(color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 2.dp))
+                                cfOpts.forEach { (sec, lbl) ->
+                                    val sel = state.settings.crossfadeSeconds == sec
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (sel) SpotifyGreen.copy(alpha = 0.16f) else Color.Transparent)
+                                            .clickable {
+                                                crossfadeExpanded = false
+                                                if (!sel) {
+                                                    player.updateSettings(state.settings.copy(crossfadeSeconds = sec))
+                                                }
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            lbl,
+                                            color = if (sel) SpotifyGreen else SpotifyTextPrimary,
+                                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                                            fontSize = 14.sp,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (sel) {
+                                            Icon(Icons.Rounded.Check, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(18.dp))
                                         }
-                                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                                ) {
-                                    Text(
-                                        lbl,
-                                        color = if (sel) Color.Black else SpotifyTextPrimary,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp
-                                    )
+                                    }
                                 }
                             }
                         }
@@ -2704,7 +2749,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.8.0", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.8.1", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -3281,8 +3326,11 @@ private fun MainShell(
     }
 
     val handlePlayNext: (Song) -> Unit = { song ->
-        val added = player.playNextInQueue(client, song)
-        toastInfo = if (added) str.addedToQueueMsg to true else str.alreadyInQueueMsg to false
+        toastInfo = when (player.playNextInQueue(client, song)) {
+            PlayerStateHolder.PlayNextResult.ADDED -> str.addedToQueueMsg to true
+            PlayerStateHolder.PlayNextResult.MOVED_NEXT -> str.movedToPlayNextMsg to true
+            PlayerStateHolder.PlayNextResult.ALREADY_NEXT -> str.alreadyNextInQueueMsg to false
+        }
         toastSeq++
     }
 
@@ -8966,9 +9014,11 @@ private fun NowPlayingScreen(
             currentSongId = song.id,
             onPlayAlbumSongs = { list, idx -> player.playQueue(client, list, idx) },
             onPlayNext = { s ->
-                onPlayNext(s)
-                val added = player.state.value.queue.any { it.id == s.id }
-                localToast = (if (added) str.addedToQueueMsg else str.alreadyInQueueMsg) to added
+                localToast = when (player.playNextInQueue(client, s)) {
+                    PlayerStateHolder.PlayNextResult.ADDED -> str.addedToQueueMsg to true
+                    PlayerStateHolder.PlayNextResult.MOVED_NEXT -> str.movedToPlayNextMsg to true
+                    PlayerStateHolder.PlayNextResult.ALREADY_NEXT -> str.alreadyNextInQueueMsg to false
+                }
                 localToastSeq++
             },
             onDismiss = { showAlbumInfoSheet = false }
@@ -8982,8 +9032,11 @@ private fun NowPlayingScreen(
             currentSongId = song.id,
             onPlaySong = { list, idx -> player.playQueue(client, list, idx) },
             onPlayNext = { s ->
-                val added = player.playNextInQueue(client, s)
-                localToast = (if (added) str.addedToQueueMsg else str.alreadyInQueueMsg) to added
+                localToast = when (player.playNextInQueue(client, s)) {
+                    PlayerStateHolder.PlayNextResult.ADDED -> str.addedToQueueMsg to true
+                    PlayerStateHolder.PlayNextResult.MOVED_NEXT -> str.movedToPlayNextMsg to true
+                    PlayerStateHolder.PlayNextResult.ALREADY_NEXT -> str.alreadyNextInQueueMsg to false
+                }
                 localToastSeq++
             },
             onDismiss = { showRelatedSheet = false }

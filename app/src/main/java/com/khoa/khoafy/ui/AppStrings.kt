@@ -214,7 +214,9 @@ data class AppStrings(
     val syncSettingsRestoreBtn: String,
     val syncSettingsSavedMsg: String,
     val syncSettingsRestoredMsg: String,
-    val syncSettingsEmptyMsg: String
+    val syncSettingsEmptyMsg: String,
+    val movedToPlayNextMsg: String,
+    val alreadyNextInQueueMsg: String
 )
 
 val VietnameseStrings = AppStrings(
@@ -429,7 +431,9 @@ val VietnameseStrings = AppStrings(
     syncSettingsRestoreBtn = "Khôi phục",
     syncSettingsSavedMsg = "Đã lưu cấu hình tài khoản lên máy chủ.",
     syncSettingsRestoredMsg = "Đã khôi phục toàn bộ cấu hình từ máy chủ.",
-    syncSettingsEmptyMsg = "Chưa có bản sao lưu cấu hình nào trên máy chủ."
+    syncSettingsEmptyMsg = "Chưa có bản sao lưu cấu hình nào trên máy chủ.",
+    movedToPlayNextMsg = "Đã đưa lên ưu tiên phát tiếp theo",
+    alreadyNextInQueueMsg = "Bài hát đang phát hoặc đã ở vị trí kế tiếp"
 )
 
 val EnglishStrings = AppStrings(
@@ -644,7 +648,9 @@ val EnglishStrings = AppStrings(
     syncSettingsRestoreBtn = "Restore",
     syncSettingsSavedMsg = "Account settings backed up to server.",
     syncSettingsRestoredMsg = "Account settings restored from server.",
-    syncSettingsEmptyMsg = "No saved settings backup found on server."
+    syncSettingsEmptyMsg = "No saved settings backup found on server.",
+    movedToPlayNextMsg = "Moved up to play next",
+    alreadyNextInQueueMsg = "Song is already playing or queued next"
 )
 
 val LocalStrings = staticCompositionLocalOf { VietnameseStrings }
