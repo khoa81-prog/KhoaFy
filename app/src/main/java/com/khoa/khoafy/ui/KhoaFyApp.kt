@@ -2749,7 +2749,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.8.1", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.8.2", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -3886,7 +3886,7 @@ private fun MainShell(
             detailCoverUrl = client.getCoverArtUrl(al.coverArtId, 400)
             detailIsArtist = false
             isLoadingDetail = true
-            detailSongs = client.getAlbumSongs(al.id)
+            detailSongs = client.getAlbumSongs(al.id, expectedArtist = al.artist, expectedAlbumName = al.name)
             isLoadingDetail = false
         }
     }
@@ -6652,7 +6652,7 @@ private fun LibraryTab(
                 HddSearchResults(
                     albums = data.albums.filter { matchesAll(it.name, it.artist) },
                     artists = data.artists.filter { matchesAll(it.name) },
-                    songs = data.songs.filter { matchesAll(it.title, it.artist, it.album) }
+                    songs = data.songs.filter { matchesAll(it.title, it.artist, it.album, it.genre, it.path) }
                 )
             }
         } else {
@@ -6660,14 +6660,27 @@ private fun LibraryTab(
         }
         hddSearchResults = localRes
 
-        // Hybrid server-side HDD search (strictly local HDD only, zero YouTube) so no track is ever missed
+        // Hybrid server-side HDD search (strictly local HDD only, zero YouTube) with token validation so unrelated tracks never leak in
         if (qRaw.length >= 2) {
             searchingHddServer = true
             delay(180)
             val srv = client.searchHddOnServer(qRaw)
-            val mergedAlbums = (localRes.albums + srv.albums).distinctBy { it.id }
-            val mergedArtists = (localRes.artists + srv.artists).distinctBy { it.id }
-            val mergedSongs = (localRes.songs + srv.songs).distinctBy { it.id }
+            val stripPunctSrv = Regex("[-'’._,()\\[\\]]+")
+            val qTokensSrv = qNorm.replace(stripPunctSrv, " ").trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+            fun srvMatches(vararg fields: String): Boolean {
+                if (qTokensSrv.isEmpty()) return true
+                val hay = normalizeVnSearch(fields.joinToString(" ")).replace(stripPunctSrv, " ")
+                return qTokensSrv.all { hay.contains(it) }
+            }
+            val cleanSrvAlbums = srv.albums.filter { srvMatches(it.name, it.artist) }
+                .ifEmpty { if (localRes.albums.isEmpty()) srv.albums else emptyList() }
+            val cleanSrvArtists = srv.artists.filter { srvMatches(it.name) }
+                .ifEmpty { if (localRes.artists.isEmpty()) srv.artists else emptyList() }
+            val cleanSrvSongs = srv.songs.filter { srvMatches(it.title, it.artist, it.album, it.genre, it.path) }
+                .ifEmpty { if (localRes.songs.isEmpty()) srv.songs else emptyList() }
+            val mergedAlbums = (localRes.albums + cleanSrvAlbums).distinctBy { it.id }
+            val mergedArtists = (localRes.artists + cleanSrvArtists).distinctBy { it.id }
+            val mergedSongs = (localRes.songs + cleanSrvSongs).distinctBy { it.id }
             hddSearchResults = HddSearchResults(
                 albums = mergedAlbums,
                 artists = mergedArtists,

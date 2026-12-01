@@ -470,10 +470,50 @@ class SubsonicClient(val config: ServerConfig) {
         parseAlbums(arr).filterNot { isNonMusicSpamAlbum(it) }
     }.getOrDefault(emptyList())
 
-    suspend fun getAlbumSongs(albumId: String): List<Song> = runCatching {
+    private fun isCompilationLabel(artist: String, albumName: String): Boolean {
+        val aLow = artist.trim().lowercase()
+        val nLow = albumName.trim().lowercase()
+        if (aLow.isBlank()) return true
+        val vaArtists = setOf(
+            "various", "various artists", "v.a", "va", "nhiều ca sĩ", "nhieu ca si",
+            "tổng hợp", "tong hop", "unknown", "unknown artist", "album", "nghệ sĩ"
+        )
+        if (aLow in vaArtists || aLow.contains("various") || aLow.contains("nhiều ca sĩ") || aLow.contains("nhieu ca si")) {
+            return true
+        }
+        val vaAlbumHints = listOf(
+            "tuyển tập", "tuyen tap", "liên khúc", "lien khuc", "various",
+            "compilation", "nhiều ca sĩ", "nhieu ca si", "soundtrack", "nhạc phim", "nhac phim"
+        )
+        return vaAlbumHints.any { nLow.contains(it) }
+    }
+
+    suspend fun getAlbumSongs(
+        albumId: String,
+        expectedArtist: String = "",
+        expectedAlbumName: String = ""
+    ): List<Song> = runCatching {
         val sub = getJson("getAlbum.view", mapOf("id" to albumId))
         val arr = sub.optJSONObject("album")?.optJSONArray("song")
-        parseSongs(arr)
+        val songs = parseSongs(arr).map {
+            it.copy(title = stripHddPrefix(it.title), album = stripHddPrefix(it.album))
+        }
+        if (songs.size <= 1 || isCompilationLabel(expectedArtist, expectedAlbumName)) {
+            return@runCatching songs
+        }
+        val matched = songs.filter { songMatchesArtist(it, expectedArtist) }
+        val unmatched = songs.filterNot { songMatchesArtist(it, expectedArtist) }
+        val distinctUnrelatedArtists = unmatched
+            .map { it.artist.trim().lowercase() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .size
+        // Guard against merged loose-file HDD folders where a solo artist's album gets polluted by unrelated artists
+        if (matched.isNotEmpty() && distinctUnrelatedArtists >= 2) {
+            matched
+        } else {
+            songs
+        }
     }.getOrDefault(emptyList())
 
     suspend fun getPlaylists(): List<PlaylistItem> = runCatching {

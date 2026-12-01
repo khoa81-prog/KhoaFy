@@ -1,5 +1,7 @@
-# KhoaFy v1.8.1 (Smart Play Next Promotion + Crossfade Vertical Dropdown)
+# KhoaFy v1.8.2 (Fix Mixed-Artist HDD Album Tracks + Smarter High-Quality HDD Search)
 
-## Nâng cấp trong v1.8.1
-- **Nút `Phát tiếp theo` thông minh hơn (`playNextInQueue`):** Khi nhấn nút *Phát tiếp theo* trên một bài hát đã nằm sẵn phía dưới trong danh sách chờ (hoặc đã phát qua trước đó), ứng dụng sẽ tự động **kéo bài hát đó lên ngay vị trí ưu tiên kế tiếp (`currentIndex + 1`)** kèm thông báo *"Đã đưa lên ưu tiên phát tiếp theo"* và tự nạp trước (preload) bài đó. Chỉ khi bài đang phát hiện tại hoặc đã nằm sẵn ở vị trí kế tiếp mới báo giữ nguyên.
-- **Đồng bộ giao diện `Nối bài mượt (Crossfade)` dạng khung sổ dọc (Dropdown):** Chuyển dãy nút ngang (`Tắt / 2s / 4s / 6s / 8s`) thành khung chọn 1 dòng có mũi tên sổ dọc (`▼` / `▲`) đồng bộ hoàn toàn với *Chất lượng âm thanh* và *Giới hạn bộ nhớ đệm*.
+## Nâng cấp trong v1.8.2
+- **Tự động lọc sạch bài hát lạc nghệ sĩ khi mở Album HDD (`getAlbumSongs`):** Khi mở album của một nghệ sĩ cụ thể (ví dụ *Best Of (Collector) — Christophe*) mà máy chủ gom nhầm các file FLAC rời của nghệ sĩ khác (như Taylor Swift, Trường Vũ, Michael Bolton, Céline Dion...) do nằm chung thư mục/thẻ tag, KhoaFy sẽ tự động phát hiện và **chỉ giữ lại các bài hát đúng nghệ sĩ của album đó** (vẫn giữ nguyên các album tổng hợp `Various Artists` / `Nhiều ca sĩ` / `Tuyển tập`).
+- **Tối ưu tìm kiếm trong Thư viện chất lượng cao (HDD):**
+  - Mở rộng tìm kiếm theo cả **thể loại (`genre`)** và **tên thư mục lưu trữ (`path`)** trên ổ cứng (tìm `"nhạc Pháp"`, `"Bolero"`, `"Nhac Phap"`... ra chuẩn hơn).
+  - Bổ sung bộ lọc kiểm tra từ khóa cho kết quả trả về từ máy chủ (`searchHddOnServer`) để không bị lẫn bài hát không liên quan.
