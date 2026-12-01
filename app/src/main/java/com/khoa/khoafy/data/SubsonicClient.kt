@@ -494,22 +494,34 @@ class SubsonicClient(val config: ServerConfig) {
         expectedAlbumName: String = ""
     ): List<Song> = runCatching {
         val sub = getJson("getAlbum.view", mapOf("id" to albumId))
-        val arr = sub.optJSONObject("album")?.optJSONArray("song")
+        val albumObj = sub.optJSONObject("album")
+        val arr = albumObj?.optJSONArray("song")
         val songs = parseSongs(arr).map {
             it.copy(title = stripHddPrefix(it.title), album = stripHddPrefix(it.album))
         }
-        if (songs.size <= 1 || isCompilationLabel(expectedArtist, expectedAlbumName)) {
+        val effectiveArtist = expectedArtist.ifBlank { albumObj?.optString("artist", "").orEmpty() }.trim()
+        val effectiveAlbumName = stripHddPrefix(
+            expectedAlbumName.ifBlank { albumObj?.optString("name", "").orEmpty() }
+        ).trim()
+
+        if (songs.size <= 1 || isCompilationLabel(effectiveArtist, effectiveAlbumName)) {
             return@runCatching songs
         }
-        val matched = songs.filter { songMatchesArtist(it, expectedArtist) }
-        val unmatched = songs.filterNot { songMatchesArtist(it, expectedArtist) }
+        val matched = songs.filter { songMatchesArtist(it, effectiveArtist) }
+        val unmatched = songs.filterNot { songMatchesArtist(it, effectiveArtist) }
+        if (matched.isEmpty() || unmatched.isEmpty()) {
+            return@runCatching songs
+        }
         val distinctUnrelatedArtists = unmatched
             .map { it.artist.trim().lowercase() }
             .filter { it.isNotBlank() }
             .distinct()
             .size
-        // Guard against merged loose-file HDD folders where a solo artist's album gets polluted by unrelated artists
-        if (matched.isNotEmpty() && distinctUnrelatedArtists >= 2) {
+        val hasForeignAlbumTag = effectiveAlbumName.isNotBlank() && unmatched.any {
+            it.album.isNotBlank() && !it.album.equals(effectiveAlbumName, ignoreCase = true)
+        }
+        // Guard against merged/corrupted HDD albums where a solo artist's album gets polluted by unrelated artists
+        if (distinctUnrelatedArtists >= 2 || hasForeignAlbumTag) {
             matched
         } else {
             songs
@@ -1074,22 +1086,57 @@ class SubsonicClient(val config: ServerConfig) {
 
         val dRawSimilar = async {
             val fetchCount = (count * 2).coerceIn(25, 45)
+            // For local HDD tracks, Navidrome's getSimilarSongs2 often falls back to random unrelated HDD tracks (e.g. generic "Pop" genre).
+            // Bridge to YouTube Music's real AI Radio by resolving the matching online seed track first!
+            var radioSeedId = seed.id
+            var bridgedToOnline = false
+            if (!seed.isOnlineSource) {
+                val cleanTitle = stripHddPrefix(seed.title).trim()
+                val query = if (hasValidArtist) "$cleanTitle $seedArtistClean" else cleanTitle
+                if (query.length >= 2) {
+                    val onlineCandidates = withTimeoutOrNull(5000L) {
+                        searchOnline(query, songCount = 10)
+                    }.orEmpty().filter { it.isOnlineSource && !isNonMusicSpam(it) }
+
+                    val bestOnlineSeed = onlineCandidates.firstOrNull { cand ->
+                        (!hasValidArtist || songMatchesArtist(cand, seedArtistClean)) &&
+                            (normTitle(cand.title).contains(seedTitleNorm) || seedTitleNorm.contains(normTitle(cand.title)))
+                    } ?: onlineCandidates.firstOrNull { cand ->
+                        hasValidArtist && songMatchesArtist(cand, seedArtistClean)
+                    } ?: onlineCandidates.firstOrNull()
+
+                    if (bestOnlineSeed != null) {
+                        radioSeedId = bestOnlineSeed.id
+                        bridgedToOnline = true
+                    }
+                }
+            }
+
             val primary = withTimeoutOrNull(6500L) {
                 runCatching {
-                    val sub = getJson("getSimilarSongs2.view", mapOf("id" to seed.id, "count" to fetchCount.toString()))
+                    val sub = getJson("getSimilarSongs2.view", mapOf("id" to radioSeedId, "count" to fetchCount.toString()))
                     parseSongs(sub.optJSONObject("similarSongs2")?.optJSONArray("song"))
                 }.getOrDefault(emptyList())
             }.orEmpty()
-            if (primary.size >= 5) {
+
+            val combined = if (primary.size >= 5) {
                 primary
             } else {
                 val fallback = withTimeoutOrNull(5500L) {
                     runCatching {
-                        val sub = getJson("getSimilarSongs.view", mapOf("id" to seed.id, "count" to fetchCount.toString()))
+                        val sub = getJson("getSimilarSongs.view", mapOf("id" to radioSeedId, "count" to fetchCount.toString()))
                         parseSongs(sub.optJSONObject("similarSongs")?.optJSONArray("song"))
                     }.getOrDefault(emptyList())
                 }.orEmpty()
                 (primary + fallback).distinctBy { it.id }
+            }
+
+            // If an HDD track couldn't bridge to YouTube Music Radio, keep ONLY same-artist tracks
+            // instead of letting Navidrome's random genre dump pollute the queue!
+            if (!seed.isOnlineSource && !bridgedToOnline && hasValidArtist) {
+                combined.filter { songMatchesArtist(it, seedArtistClean) }
+            } else {
+                combined
             }
         }
 

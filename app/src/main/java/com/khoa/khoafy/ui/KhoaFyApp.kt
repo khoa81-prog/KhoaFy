@@ -2749,7 +2749,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.8.2", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.8.3", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -6649,10 +6649,41 @@ private fun LibraryTab(
                     if (qTokens.isNotEmpty() && qTokens.all { haySpaced.contains(it) }) return true
                     return qCompact.length >= 3 && hayNoPunct.replace(Regex("\\s+"), "").contains(qCompact)
                 }
+                fun scoreField(field: String, weight: Int): Int {
+                    val norm = normalizeVnSearch(field).replace(stripPunct, " ").trim()
+                    if (norm.isBlank()) return 0
+                    return when {
+                        norm == qClean -> weight * 4
+                        norm.startsWith(qClean) -> weight * 3
+                        norm.contains(qClean) -> weight * 2
+                        qTokens.isNotEmpty() && qTokens.all { norm.contains(it) } -> weight
+                        else -> 0
+                    }
+                }
+
+                val matchedSongs = data.songs
+                    .filter { matchesAll(it.title, it.artist, it.album, it.genre, it.path) }
+                    .sortedByDescending { s ->
+                        scoreField(s.title, 40) + scoreField(s.artist, 35) + scoreField(s.album, 20) +
+                            scoreField(s.genre, 12) + scoreField(s.path, 8)
+                    }
+
+                // Albums match directly by name/artist OR if they contain matched songs (e.g. searching "nhạc Pháp" by folder/genre)
+                val albumIdsFromSongs = matchedSongs.mapNotNull { it.albumId.takeIf { id -> id.isNotBlank() } }.toSet()
+                val matchedAlbums = data.albums
+                    .filter { matchesAll(it.name, it.artist) || it.id in albumIdsFromSongs }
+                    .sortedByDescending { al ->
+                        scoreField(al.name, 40) + scoreField(al.artist, 35) + if (al.id in albumIdsFromSongs) 10 else 0
+                    }
+
+                val matchedArtists = data.artists
+                    .filter { matchesAll(it.name) }
+                    .sortedByDescending { ar -> scoreField(ar.name, 40) }
+
                 HddSearchResults(
-                    albums = data.albums.filter { matchesAll(it.name, it.artist) },
-                    artists = data.artists.filter { matchesAll(it.name) },
-                    songs = data.songs.filter { matchesAll(it.title, it.artist, it.album, it.genre, it.path) }
+                    albums = matchedAlbums,
+                    artists = matchedArtists,
+                    songs = matchedSongs
                 )
             }
         } else {
@@ -6660,7 +6691,7 @@ private fun LibraryTab(
         }
         hddSearchResults = localRes
 
-        // Hybrid server-side HDD search (strictly local HDD only, zero YouTube) with token validation so unrelated tracks never leak in
+        // Hybrid server-side HDD search with STRICT token validation (never dump unrelated server fallback results)
         if (qRaw.length >= 2) {
             searchingHddServer = true
             delay(180)
@@ -6668,16 +6699,13 @@ private fun LibraryTab(
             val stripPunctSrv = Regex("[-'’._,()\\[\\]]+")
             val qTokensSrv = qNorm.replace(stripPunctSrv, " ").trim().split(Regex("\\s+")).filter { it.isNotBlank() }
             fun srvMatches(vararg fields: String): Boolean {
-                if (qTokensSrv.isEmpty()) return true
+                if (qTokensSrv.isEmpty()) return false
                 val hay = normalizeVnSearch(fields.joinToString(" ")).replace(stripPunctSrv, " ")
                 return qTokensSrv.all { hay.contains(it) }
             }
             val cleanSrvAlbums = srv.albums.filter { srvMatches(it.name, it.artist) }
-                .ifEmpty { if (localRes.albums.isEmpty()) srv.albums else emptyList() }
             val cleanSrvArtists = srv.artists.filter { srvMatches(it.name) }
-                .ifEmpty { if (localRes.artists.isEmpty()) srv.artists else emptyList() }
             val cleanSrvSongs = srv.songs.filter { srvMatches(it.title, it.artist, it.album, it.genre, it.path) }
-                .ifEmpty { if (localRes.songs.isEmpty()) srv.songs else emptyList() }
             val mergedAlbums = (localRes.albums + cleanSrvAlbums).distinctBy { it.id }
             val mergedArtists = (localRes.artists + cleanSrvArtists).distinctBy { it.id }
             val mergedSongs = (localRes.songs + cleanSrvSongs).distinctBy { it.id }
@@ -8549,7 +8577,11 @@ private fun AlbumInfoSheet(
     LaunchedEffect(song.id) {
         loadingAlbum = true
         albumSongs = if (song.albumId.isNotBlank()) {
-            client.getAlbumSongs(song.albumId)
+            client.getAlbumSongs(
+                albumId = song.albumId,
+                expectedArtist = song.artist,
+                expectedAlbumName = song.album
+            )
         } else if (song.album.isNotBlank()) {
             client.searchOnline(song.album, songCount = 20)
                 .filter { it.album.equals(song.album, ignoreCase = true) || it.artist.equals(song.artist, ignoreCase = true) }

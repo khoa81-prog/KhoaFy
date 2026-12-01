@@ -1,7 +1,10 @@
-# KhoaFy v1.8.2 (Fix Mixed-Artist HDD Album Tracks + Smarter High-Quality HDD Search)
+# KhoaFy v1.8.3 (Smart AI Radio for HDD Tracks + Fix Album Info Sheet & Strict HDD Search)
 
-## Nâng cấp trong v1.8.2
-- **Tự động lọc sạch bài hát lạc nghệ sĩ khi mở Album HDD (`getAlbumSongs`):** Khi mở album của một nghệ sĩ cụ thể (ví dụ *Best Of (Collector) — Christophe*) mà máy chủ gom nhầm các file FLAC rời của nghệ sĩ khác (như Taylor Swift, Trường Vũ, Michael Bolton, Céline Dion...) do nằm chung thư mục/thẻ tag, KhoaFy sẽ tự động phát hiện và **chỉ giữ lại các bài hát đúng nghệ sĩ của album đó** (vẫn giữ nguyên các album tổng hợp `Various Artists` / `Nhiều ca sĩ` / `Tuyển tập`).
-- **Tối ưu tìm kiếm trong Thư viện chất lượng cao (HDD):**
-  - Mở rộng tìm kiếm theo cả **thể loại (`genre`)** và **tên thư mục lưu trữ (`path`)** trên ổ cứng (tìm `"nhạc Pháp"`, `"Bolero"`, `"Nhac Phap"`... ra chuẩn hơn).
-  - Bổ sung bộ lọc kiểm tra từ khóa cho kết quả trả về từ máy chủ (`searchHddOnServer`) để không bị lẫn bài hát không liên quan.
+## Sửa lỗi triệt để trong v1.8.3
+1. **Radio thông minh chuẩn YouTube Music cho cả nhạc HDD (`getSimilarSongs`):**
+   - Trước đây khi bật Radio từ bài nhạc HDD, máy chủ Navidrome không có dữ liệu tương đồng nên trả về ngẫu nhiên các bài khác hoàn toàn (như nhạc Việt/nhạc Anh lẫn vào nhạc Pháp của Christophe).
+   - Từ `v1.8.3`, KhoaFy tự động tìm bài tương ứng trên YouTube Music để mượn bộ máy **AI Radio** thật (gợi ý chuẩn nghệ sĩ cùng dòng nhạc/thập niên), trộn mượt với các bài Lossless cùng nghệ sĩ trên HDD. Nếu mất mạng thì chỉ phát bài cùng nghệ sĩ, tuyệt đối không nhét bài ngẫu nhiên.
+2. **Sửa lỗi lẫn nghệ sĩ trong bảng `Thông tin Album` (`AlbumInfoSheet` & `getAlbumSongs`):**
+   - Truyền tên nghệ sĩ & tên album vào `AlbumInfoSheet` đồng thời tự đọc thông tin nghệ sĩ trực tiếp từ phản hồi `getAlbum.view`, lọc sạch mọi bài lạc nghệ sĩ/lạc album (như Real McCoy, Fang Jinlong trong album `1964 - 1975` của Christophe).
+3. **Siết chặt tìm kiếm Thư viện chất lượng cao (HDD):**
+   - Bỏ hoàn toàn nhánh đổ dữ liệu chưa lọc từ máy chủ, sắp xếp kết quả theo độ khớp từ khóa (tên bài → nghệ sĩ → album → thể loại/thư mục) để tìm kiếm trong HDD chuẩn xác và không bị lẫn rác.
