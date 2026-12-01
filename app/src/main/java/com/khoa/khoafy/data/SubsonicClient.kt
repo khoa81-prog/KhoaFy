@@ -10,6 +10,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import com.khoa.khoafy.player.AudioCacheManager
 import okhttp3.OkHttpClient
+import okhttp3.FormBody
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
@@ -1354,6 +1355,39 @@ class SubsonicClient(val config: ServerConfig) {
         val sub = getJson("deleteHddSong.view", params)
         hddLibraryCache = null
         sub.optString("message").ifBlank { "Đã xóa bài hát khỏi ổ cứng HDD" }
+    }
+
+
+    suspend fun saveUserSettingsToServer(settingsJson: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = buildUrlMulti("saveUserPrefs.view", emptyList())
+            val form = FormBody.Builder()
+                .add("data", settingsJson)
+                .build()
+            val req = Request.Builder()
+                .url(url)
+                .post(form)
+                .build()
+            http.newCall(req).execute().use { resp ->
+                val body = resp.body?.string() ?: throw Exception("Phản hồi rỗng từ máy chủ")
+                if (!resp.isSuccessful) throw Exception("HTTP ${resp.code}")
+                val sub = JSONObject(body).optJSONObject("subsonic-response")
+                    ?: throw Exception("Máy chủ chưa bật tính năng lưu cấu hình (K36)")
+                if (sub.optString("status") != "ok") {
+                    val err = sub.optJSONObject("error")?.optString("message") ?: "Không lưu được cấu hình"
+                    throw Exception(err)
+                }
+            }
+            Unit
+        }
+    }
+
+    suspend fun loadUserSettingsFromServer(): Result<String?> = withContext(Dispatchers.IO) {
+        runCatching {
+            val sub = getJson("getUserPrefs.view")
+            val raw = sub.optString("data", "").trim()
+            raw.takeIf { it.startsWith("{") }
+        }
     }
 
     suspend fun savePlayQueue(songIds: List<String>, currentId: String, positionMs: Long): Boolean = runCatching {

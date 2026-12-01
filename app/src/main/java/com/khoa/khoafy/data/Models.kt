@@ -38,7 +38,9 @@ object HomeSectionIds {
 }
 
 data class AppSettings(
-    val maxBitRateKbps: Int = 0, // 0 = Lossless / Original
+    val maxBitRateKbps: Int = 0, // Legacy fallback (0 = Lossless / Original)
+    val wifiBitRateKbps: Int = 0, // 0 = Lossless / Original (default on Wi-Fi), -1 = Automatic
+    val mobileBitRateKbps: Int = -1, // -1 = Automatic (default on Mobile), 0 = Lossless, 128..320
     val keepScreenOn: Boolean = false,
     val autoPlaySimilar: Boolean = true,
     val language: String = "vi", // "vi" or "en"

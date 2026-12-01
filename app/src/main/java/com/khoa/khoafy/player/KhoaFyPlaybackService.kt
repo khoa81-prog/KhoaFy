@@ -102,7 +102,7 @@ class KhoaFyPlaybackService : MediaLibraryService() {
             .setMediaMetadata(meta)
 
         if (includeUri) {
-            val bitrate = PrefsStore(applicationContext).loadSettings().maxBitRateKbps
+            val bitrate = PrefsStore.resolveEffectiveBitRateKbps(applicationContext, PrefsStore(applicationContext).loadSettings())
             builder
                 .setUri(client.getStreamUrl(song.id, bitrate))
                 .setCustomCacheKey(AudioCacheManager.cacheKey(song.id, bitrate))

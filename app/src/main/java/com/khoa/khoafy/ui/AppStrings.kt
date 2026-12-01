@@ -206,7 +206,15 @@ data class AppStrings(
     val aurralEditUrlTitle: String,
     val aurralSaveBtn: String,
     val lrcLibTitle: String,
-    val lrcLibSubtitle: String
+    val lrcLibSubtitle: String,
+    val qualityAutomatic: String,
+    val qualityOnWifiTitle: String,
+    val qualityOnMobileTitle: String,
+    val syncSettingsSaveBtn: String,
+    val syncSettingsRestoreBtn: String,
+    val syncSettingsSavedMsg: String,
+    val syncSettingsRestoredMsg: String,
+    val syncSettingsEmptyMsg: String
 )
 
 val VietnameseStrings = AppStrings(
@@ -413,7 +421,15 @@ val VietnameseStrings = AppStrings(
     aurralEditUrlTitle = "Đổi địa chỉ Aurral",
     aurralSaveBtn = "Lưu",
     lrcLibTitle = "Lời bài hát trực tuyến (LRCLIB)",
-    lrcLibSubtitle = "Tự động tìm lời đồng bộ chạy chữ từ LRCLIB khi máy chủ chưa có"
+    lrcLibSubtitle = "Tự động tìm lời đồng bộ chạy chữ từ LRCLIB khi máy chủ chưa có",
+    qualityAutomatic = "Tự động (Automatic)",
+    qualityOnWifiTitle = "Chất lượng âm thanh trên mạng Wi-Fi",
+    qualityOnMobileTitle = "Chất lượng âm thanh trên mạng di động",
+    syncSettingsSaveBtn = "Lưu lên Server",
+    syncSettingsRestoreBtn = "Khôi phục",
+    syncSettingsSavedMsg = "Đã lưu cấu hình tài khoản lên máy chủ.",
+    syncSettingsRestoredMsg = "Đã khôi phục toàn bộ cấu hình từ máy chủ.",
+    syncSettingsEmptyMsg = "Chưa có bản sao lưu cấu hình nào trên máy chủ."
 )
 
 val EnglishStrings = AppStrings(
@@ -620,7 +636,15 @@ val EnglishStrings = AppStrings(
     aurralEditUrlTitle = "Edit Aurral URL",
     aurralSaveBtn = "Save",
     lrcLibTitle = "Online Synced Lyrics (LRCLIB)",
-    lrcLibSubtitle = "Automatically fetch synced lyrics from LRCLIB when server has none"
+    lrcLibSubtitle = "Automatically fetch synced lyrics from LRCLIB when server has none",
+    qualityAutomatic = "Automatic",
+    qualityOnWifiTitle = "Audio quality on Wi-Fi",
+    qualityOnMobileTitle = "Audio quality on mobile network",
+    syncSettingsSaveBtn = "Save to Server",
+    syncSettingsRestoreBtn = "Restore",
+    syncSettingsSavedMsg = "Account settings backed up to server.",
+    syncSettingsRestoredMsg = "Account settings restored from server.",
+    syncSettingsEmptyMsg = "No saved settings backup found on server."
 )
 
 val LocalStrings = staticCompositionLocalOf { VietnameseStrings }

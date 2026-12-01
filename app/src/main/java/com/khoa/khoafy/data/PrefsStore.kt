@@ -1,6 +1,8 @@
 package com.khoa.khoafy.data
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
@@ -38,9 +40,14 @@ class PrefsStore(context: Context) {
         return "${urlHash}_${safeUser}"
     }
 
+    fun hasSavedSettings(): Boolean = prefs.getBoolean("settings_initialized", false)
+
     fun saveSettings(settings: AppSettings) {
         prefs.edit()
-            .putInt("max_bitrate_kbps", settings.maxBitRateKbps)
+            .putBoolean("settings_initialized", true)
+            .putInt("max_bitrate_kbps", settings.wifiBitRateKbps.coerceAtLeast(0))
+            .putInt("wifi_bitrate_kbps", settings.wifiBitRateKbps)
+            .putInt("mobile_bitrate_kbps", settings.mobileBitRateKbps)
             .putBoolean("keep_screen_on", settings.keepScreenOn)
             .putBoolean("auto_play_similar", settings.autoPlaySimilar)
             .putString("app_language", settings.language)
@@ -79,6 +86,8 @@ class PrefsStore(context: Context) {
             ?.takeIf { it.size == 5 } ?: listOf(0, 0, 0, 0, 0)
         return AppSettings(
             maxBitRateKbps = prefs.getInt("max_bitrate_kbps", 0),
+            wifiBitRateKbps = prefs.getInt("wifi_bitrate_kbps", prefs.getInt("max_bitrate_kbps", 0)),
+            mobileBitRateKbps = prefs.getInt("mobile_bitrate_kbps", -1),
             keepScreenOn = prefs.getBoolean("keep_screen_on", false),
             autoPlaySimilar = prefs.getBoolean("auto_play_similar", true),
             language = prefs.getString("app_language", "vi") ?: "vi",
@@ -451,6 +460,112 @@ class PrefsStore(context: Context) {
                         coverArtId = o.optString("coverArtId").takeIf { it.isNotBlank() }
                     )
                 )
+            }
+        }
+    }
+
+    fun exportSettingsJson(settings: AppSettings): String {
+        val obj = JSONObject().apply {
+            put("v", 1)
+            put("wifiBitRateKbps", settings.wifiBitRateKbps)
+            put("mobileBitRateKbps", settings.mobileBitRateKbps)
+            put("keepScreenOn", settings.keepScreenOn)
+            put("autoPlaySimilar", settings.autoPlaySimilar)
+            put("language", settings.language)
+            put("homeSectionOrder", JSONArray(settings.homeSectionOrder))
+            put("hiddenHomeSections", JSONArray(settings.hiddenHomeSections.toList()))
+            put("hiddenPlaylistIds", JSONArray(settings.hiddenPlaylistIds.toList()))
+            put("volumeNormalization", settings.volumeNormalization)
+            put("eqEnabled", settings.eqEnabled)
+            put("eqPreset", settings.eqPreset)
+            put("eqBandsDb", JSONArray(settings.eqBandsDb))
+            put("themeId", settings.themeId)
+            put("uiStyle", settings.uiStyle)
+            put("waveformSeekBar", settings.waveformSeekBar)
+            put("crossfadeSeconds", settings.crossfadeSeconds)
+            put("syncPlayQueue", settings.syncPlayQueue)
+            put("audioCacheMaxMb", settings.audioCacheMaxMb)
+            put("aurralUrl", settings.aurralUrl)
+            put("enableLrcLib", settings.enableLrcLib)
+        }
+        return obj.toString()
+    }
+
+    fun importSettingsJson(rawJson: String, fallback: AppSettings): AppSettings? {
+        return runCatching {
+            if (rawJson.isBlank()) return null
+            val o = JSONObject(rawJson)
+            fun readStrList(key: String, def: List<String>): List<String> {
+                val a = o.optJSONArray(key) ?: return def
+                return buildList {
+                    for (i in 0 until a.length()) {
+                        val s = a.optString(i)
+                        if (s.isNotBlank()) add(s)
+                    }
+                }
+            }
+            fun readIntList(key: String, def: List<Int>): List<Int> {
+                val a = o.optJSONArray(key) ?: return def
+                val out = buildList {
+                    for (i in 0 until a.length()) add(a.optInt(i).coerceIn(-12, 12))
+                }
+                return if (out.size == 5) out else def
+            }
+            val parsedOrderRaw = readStrList("homeSectionOrder", fallback.homeSectionOrder)
+                .filter { it in HomeSectionIds.DEFAULT_ORDER }
+            val mergedOrder = parsedOrderRaw + HomeSectionIds.DEFAULT_ORDER.filter { it !in parsedOrderRaw }
+            val style = o.optString("uiStyle", fallback.uiStyle).ifBlank { "material_you" }
+            val cacheMb = o.optInt("audioCacheMaxMb", fallback.audioCacheMaxMb).let {
+                if (it in setOf(256, 512, 1024, 1536, 2048, 3072)) it else 1536
+            }
+            fallback.copy(
+                maxBitRateKbps = o.optInt("wifiBitRateKbps", fallback.wifiBitRateKbps).coerceAtLeast(0),
+                wifiBitRateKbps = o.optInt("wifiBitRateKbps", fallback.wifiBitRateKbps),
+                mobileBitRateKbps = o.optInt("mobileBitRateKbps", fallback.mobileBitRateKbps),
+                keepScreenOn = o.optBoolean("keepScreenOn", fallback.keepScreenOn),
+                autoPlaySimilar = o.optBoolean("autoPlaySimilar", fallback.autoPlaySimilar),
+                language = o.optString("language", fallback.language).ifBlank { "vi" },
+                homeSectionOrder = mergedOrder,
+                hiddenHomeSections = readStrList("hiddenHomeSections", fallback.hiddenHomeSections.toList()).toSet(),
+                hiddenPlaylistIds = readStrList("hiddenPlaylistIds", fallback.hiddenPlaylistIds.toList()).toSet(),
+                volumeNormalization = o.optBoolean("volumeNormalization", fallback.volumeNormalization),
+                eqEnabled = o.optBoolean("eqEnabled", fallback.eqEnabled),
+                eqPreset = o.optString("eqPreset", fallback.eqPreset).ifBlank { "flat" },
+                eqBandsDb = readIntList("eqBandsDb", fallback.eqBandsDb),
+                themeId = o.optString("themeId", fallback.themeId).ifBlank { "cover_art" },
+                liquidGlass = style == "liquid_glass",
+                uiStyle = style,
+                waveformSeekBar = o.optBoolean("waveformSeekBar", fallback.waveformSeekBar),
+                crossfadeSeconds = o.optInt("crossfadeSeconds", fallback.crossfadeSeconds).coerceIn(0, 10),
+                syncPlayQueue = o.optBoolean("syncPlayQueue", fallback.syncPlayQueue),
+                audioCacheMaxMb = cacheMb,
+                aurralUrl = o.optString("aurralUrl", fallback.aurralUrl).trim(),
+                enableLrcLib = o.optBoolean("enableLrcLib", fallback.enableLrcLib)
+            )
+        }.getOrNull()
+    }
+
+    companion object {
+        fun resolveEffectiveBitRateKbps(context: Context, settings: AppSettings): Int {
+            val cm = runCatching {
+                context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            }.getOrNull()
+            val caps = runCatching { cm?.getNetworkCapabilities(cm.activeNetwork) }.getOrNull()
+            val isWifiOrEth = caps == null ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+
+            val configured = if (isWifiOrEth) settings.wifiBitRateKbps else settings.mobileBitRateKbps
+            if (configured >= 0) return configured
+
+            if (isWifiOrEth) return 0
+            val downKbps = runCatching { caps?.linkDownstreamBandwidthKbps ?: 0 }.getOrDefault(0)
+            return when {
+                downKbps >= 20_000 -> 320
+                downKbps >= 5_000 -> 256
+                downKbps >= 1_500 -> 192
+                downKbps > 0 -> 128
+                else -> 256
             }
         }
     }

@@ -23,6 +23,7 @@ import com.khoa.khoafy.data.PrefsStore
 import com.khoa.khoafy.data.RemotePlayQueue
 import com.khoa.khoafy.data.Song
 import com.khoa.khoafy.data.SubsonicClient
+import com.khoa.khoafy.widget.KhoaFyWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +32,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -178,6 +180,14 @@ class PlayerStateHolder(
 
     init {
         AudioEffectsManager.applySettings(_state.value.settings)
+        // Auto-sync Home Screen Widget whenever song, play state, or cover bitmap changes
+        scope.launch {
+            _state
+                .distinctUntilChangedBy { Triple(it.currentSong?.id, it.isPlaying, it.currentBitmap) }
+                .collect { st ->
+                    KhoaFyWidgetProvider.updateAllWidgets(context, st.currentSong, st.isPlaying, st.currentBitmap)
+                }
+        }
         initCastSafely()
         scope.launch {
             connectController()
@@ -314,7 +324,12 @@ class PlayerStateHolder(
         }
     }
 
-    fun updateSettings(newSettings: AppSettings) {
+    private var settingsSyncJob: Job? = null
+
+    fun effectiveBitrateKbps(): Int =
+        PrefsStore.resolveEffectiveBitRateKbps(context, _state.value.settings)
+
+    fun updateSettings(newSettings: AppSettings, pushToServer: Boolean = true) {
         val prevCacheMb = _state.value.settings.audioCacheMaxMb
         prefs.saveSettings(newSettings)
         _state.value = _state.value.copy(
@@ -327,6 +342,34 @@ class PlayerStateHolder(
                 AudioCacheManager.updateMaxCacheSizeMb(context, newSettings.audioCacheMaxMb)
             }
         }
+        if (pushToServer) {
+            val client = activeClient
+            if (client != null) {
+                settingsSyncJob?.cancel()
+                settingsSyncJob = scope.launch(Dispatchers.IO) {
+                    delay(1500)
+                    val json = prefs.exportSettingsJson(newSettings)
+                    client.saveUserSettingsToServer(json)
+                }
+            }
+        }
+    }
+
+    suspend fun backupSettingsToServer(client: SubsonicClient): Result<Unit> {
+        val json = prefs.exportSettingsJson(_state.value.settings)
+        return client.saveUserSettingsToServer(json)
+    }
+
+    suspend fun restoreSettingsFromServer(client: SubsonicClient, onlyIfFreshInstall: Boolean = false): Result<Boolean> {
+        if (onlyIfFreshInstall && prefs.hasSavedSettings()) {
+            return Result.success(false)
+        }
+        val res = client.loadUserSettingsFromServer()
+        if (res.isFailure) return Result.failure(res.exceptionOrNull() ?: Exception("Lỗi tải cấu hình"))
+        val raw = res.getOrNull() ?: return Result.success(false)
+        val restored = prefs.importSettingsJson(raw, _state.value.settings) ?: return Result.success(false)
+        updateSettings(restored, pushToServer = false)
+        return Result.success(true)
     }
 
     fun clearLocalHistory() {
@@ -435,7 +478,7 @@ class PlayerStateHolder(
         _state.value = _state.value.copy(
             downloadingSongIds = _state.value.downloadingSongIds + song.id
         )
-        val bitrate = _state.value.settings.maxBitRateKbps
+        val bitrate = effectiveBitrateKbps()
         val url = client.getStreamUrl(song.id, bitrate)
         val key = AudioCacheManager.cacheKey(song.id, bitrate)
         scope.launch {
@@ -465,7 +508,7 @@ class PlayerStateHolder(
         }
         scope.launch {
             var successCount = 0
-            val bitrate = _state.value.settings.maxBitRateKbps
+            val bitrate = effectiveBitrateKbps()
             for (s in toDownload) {
                 _state.value = _state.value.copy(downloadingSongIds = _state.value.downloadingSongIds + s.id)
                 val url = client.getStreamUrl(s.id, bitrate)
@@ -837,7 +880,7 @@ class PlayerStateHolder(
         }
         dlnaManager.playUri(
             device = device,
-            streamUrl = client.getStreamUrl(song.id, _state.value.settings.maxBitRateKbps),
+            streamUrl = client.getStreamUrl(song.id, effectiveBitrateKbps()),
             title = song.title,
             artist = song.artist,
             album = song.album.ifBlank { song.artist },
@@ -917,7 +960,7 @@ class PlayerStateHolder(
             }
         }
         val mime = song.contentType.takeIf { it.isNotBlank() } ?: "audio/mp4"
-        val mediaInfo = MediaInfo.Builder(client.getStreamUrl(song.id, _state.value.settings.maxBitRateKbps))
+        val mediaInfo = MediaInfo.Builder(client.getStreamUrl(song.id, effectiveBitrateKbps()))
             .setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)
             .setContentType(mime)
             .setMetadata(metadata)
@@ -1249,7 +1292,7 @@ class PlayerStateHolder(
         }
         if (upcomingIndices.isEmpty()) return
 
-        val bitrate = _state.value.settings.maxBitRateKbps
+        val bitrate = effectiveBitrateKbps()
         val targets = upcomingIndices.mapNotNull { idx ->
             val song = queueSongs.getOrNull(idx) ?: return@mapNotNull null
             Triple(
@@ -1346,7 +1389,7 @@ class PlayerStateHolder(
             metaBuilder.setArtworkData(artBytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
         }
 
-        val bitrate = _state.value.settings.maxBitRateKbps
+        val bitrate = effectiveBitrateKbps()
         return MediaItem.Builder()
             .setMediaId(song.id)
             .setUri(client.getStreamUrl(song.id, bitrate))

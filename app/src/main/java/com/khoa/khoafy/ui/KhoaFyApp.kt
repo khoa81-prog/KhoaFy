@@ -80,6 +80,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -1563,6 +1564,61 @@ fun SettingsScreen(
                             Text(str.logoutLabel, color = Color(0xFFFF6B6B), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 2.dp))
+                    var syncStatus by remember { mutableStateOf<String?>(null) }
+                    var syncingSettings by remember { mutableStateOf(false) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            enabled = !syncingSettings,
+                            onClick = {
+                                syncingSettings = true
+                                syncStatus = null
+                                scope.launch {
+                                    val res = player.backupSettingsToServer(client)
+                                    syncingSettings = false
+                                    syncStatus = if (res.isSuccess) str.syncSettingsSavedMsg
+                                    else "Lỗi: ${res.exceptionOrNull()?.message ?: "Không lưu được"}"
+                                }
+                            },
+                            shape = RoundedCornerShape(20.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.CloudUpload, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(str.syncSettingsSaveBtn, color = SpotifyTextPrimary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            enabled = !syncingSettings,
+                            onClick = {
+                                syncingSettings = true
+                                syncStatus = null
+                                scope.launch {
+                                    val res = player.restoreSettingsFromServer(client, onlyIfFreshInstall = false)
+                                    syncingSettings = false
+                                    syncStatus = when {
+                                        res.isFailure -> "Lỗi: ${res.exceptionOrNull()?.message ?: "Không tải được"}"
+                                        res.getOrNull() == true -> str.syncSettingsRestoredMsg
+                                        else -> str.syncSettingsEmptyMsg
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(20.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.CloudDownload, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(str.syncSettingsRestoreBtn, color = SpotifyTextPrimary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    if (syncStatus != null) {
+                        Text(
+                            syncStatus!!,
+                            color = if (syncStatus!!.startsWith("Lỗi")) Color(0xFFFF8A80) else SpotifyGreen,
+                            fontSize = 12.sp
+                        )
+                    }
                 }
             }
 
@@ -1637,8 +1693,8 @@ fun SettingsScreen(
                     ) {
                         val styles = listOf(
                             "classic" to (if (isEnLang) "Classic" else "Cổ điển"),
-                            "liquid_glass" to "Liquid Glass ✨",
-                            "material_you" to "Material You 🎨"
+                            "liquid_glass" to "Liquid Glass",
+                            "material_you" to "Material You"
                         )
                         styles.forEach { (styleId, lbl) ->
                             val isSel = state.settings.uiStyle == styleId
@@ -1690,7 +1746,10 @@ fun SettingsScreen(
                                     },
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.sp,
-                                    maxLines = 1
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                             }
                         }
@@ -1960,66 +2019,154 @@ fun SettingsScreen(
                 }
             }
 
-            // 2. Streaming Quality (Compact Vertical Dropdown)
+            // 2. Streaming Quality (YouTube Music-style: Separate Wi-Fi & Mobile Network Dropdowns)
             item {
-                var qualityExpanded by remember { mutableStateOf(false) }
-                val currentQualityLabel = bitrateOptions.firstOrNull { it.first == state.settings.maxBitRateKbps }?.second
-                    ?: bitrateOptions.first().second
+                var wifiExpanded by remember { mutableStateOf(false) }
+                var mobileExpanded by remember { mutableStateOf(false) }
+                val wifiOptions = listOf(
+                    0 to str.qualityOriginal,
+                    -1 to str.qualityAutomatic,
+                    320 to str.qualityVeryHigh,
+                    256 to str.qualityHigh,
+                    192 to str.qualityStandard,
+                    128 to str.qualityDataSaver
+                )
+                val mobileOptions = listOf(
+                    -1 to str.qualityAutomatic,
+                    0 to str.qualityOriginal,
+                    320 to str.qualityVeryHigh,
+                    256 to str.qualityHigh,
+                    192 to str.qualityStandard,
+                    128 to str.qualityDataSaver
+                )
+                val curWifiLabel = wifiOptions.firstOrNull { it.first == state.settings.wifiBitRateKbps }?.second
+                    ?: str.qualityOriginal
+                val curMobileLabel = mobileOptions.firstOrNull { it.first == state.settings.mobileBitRateKbps }?.second
+                    ?: str.qualityAutomatic
+
                 Text(str.sectionAudioQuality, color = SpotifyTextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 Spacer(Modifier.height(8.dp))
                 Column(
                     modifier = settingsCardMod()
-                        .padding(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(SpotifyGreen.copy(alpha = 0.12f))
-                            .clickable { qualityExpanded = !qualityExpanded }
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            currentQualityLabel,
-                            color = SpotifyGreen,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 14.sp,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Icon(
-                            if (qualityExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = null,
-                            tint = SpotifyGreen,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                    if (qualityExpanded) {
-                        HorizontalDivider(color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 2.dp))
-                        bitrateOptions.forEach { (kbps, label) ->
-                            val selected = state.settings.maxBitRateKbps == kbps
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (selected) SpotifyGreen.copy(alpha = 0.16f) else Color.Transparent)
-                                    .clickable {
-                                        player.updateSettings(state.settings.copy(maxBitRateKbps = kbps))
-                                        qualityExpanded = false
+                    // Mobile Network Quality
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(SpotifyGreen.copy(alpha = 0.12f))
+                                .clickable {
+                                    mobileExpanded = !mobileExpanded
+                                    if (mobileExpanded) wifiExpanded = false
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.SignalCellularAlt, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(str.qualityOnMobileTitle, color = SpotifyTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text(curMobileLabel, color = SpotifyGreen, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            }
+                            Icon(
+                                if (mobileExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = SpotifyGreen,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        if (mobileExpanded) {
+                            mobileOptions.forEach { (kbps, label) ->
+                                val selected = state.settings.mobileBitRateKbps == kbps
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (selected) SpotifyGreen.copy(alpha = 0.16f) else Color.Transparent)
+                                        .clickable {
+                                            player.updateSettings(state.settings.copy(mobileBitRateKbps = kbps))
+                                            mobileExpanded = false
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        label,
+                                        color = if (selected) SpotifyGreen else SpotifyTextPrimary,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        fontSize = 13.sp,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (selected) {
+                                        Icon(Icons.Rounded.Check, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(18.dp))
                                     }
-                                    .padding(horizontal = 12.dp, vertical = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    label,
-                                    color = if (selected) SpotifyGreen else SpotifyTextPrimary,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                    fontSize = 14.sp,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                if (selected) {
-                                    Icon(Icons.Rounded.Check, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(20.dp))
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+
+                    // Wi-Fi Quality
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(SpotifyGreen.copy(alpha = 0.12f))
+                                .clickable {
+                                    wifiExpanded = !wifiExpanded
+                                    if (wifiExpanded) mobileExpanded = false
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Wifi, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(str.qualityOnWifiTitle, color = SpotifyTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text(curWifiLabel, color = SpotifyGreen, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            }
+                            Icon(
+                                if (wifiExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = SpotifyGreen,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        if (wifiExpanded) {
+                            wifiOptions.forEach { (kbps, label) ->
+                                val selected = state.settings.wifiBitRateKbps == kbps
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (selected) SpotifyGreen.copy(alpha = 0.16f) else Color.Transparent)
+                                        .clickable {
+                                            player.updateSettings(
+                                                state.settings.copy(
+                                                    wifiBitRateKbps = kbps,
+                                                    maxBitRateKbps = kbps.coerceAtLeast(0)
+                                                )
+                                            )
+                                            wifiExpanded = false
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        label,
+                                        color = if (selected) SpotifyGreen else SpotifyTextPrimary,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        fontSize = 13.sp,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (selected) {
+                                        Icon(Icons.Rounded.Check, contentDescription = null, tint = SpotifyGreen, modifier = Modifier.size(18.dp))
+                                    }
                                 }
                             }
                         }
@@ -2557,7 +2704,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.7.12", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.8.0", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -3123,6 +3270,7 @@ private fun MainShell(
 
     LaunchedEffect(client) {
         player.attachClient(client)
+        player.restoreSettingsFromServer(client, onlyIfFreshInstall = true)
     }
 
     LaunchedEffect(toastSeq) {
@@ -8814,7 +8962,7 @@ private fun NowPlayingScreen(
         AlbumInfoSheet(
             song = song,
             client = client,
-            maxBitRateSetting = state.settings.maxBitRateKbps,
+            maxBitRateSetting = player.effectiveBitrateKbps(),
             currentSongId = song.id,
             onPlayAlbumSongs = { list, idx -> player.playQueue(client, list, idx) },
             onPlayNext = { s ->
@@ -9099,7 +9247,7 @@ private fun NowPlayingScreen(
                                 }
                             }
                             Spacer(Modifier.height(4.dp))
-                            AudioQualityBadge(song = song, maxBitRateSetting = state.settings.maxBitRateKbps)
+                            AudioQualityBadge(song = song, maxBitRateSetting = player.effectiveBitrateKbps())
                             Spacer(Modifier.height(6.dp))
                             SeekAndControls(
                                 sliderVal = sliderVal,
@@ -9352,7 +9500,7 @@ private fun NowPlayingScreen(
                             }
                         }
                         Spacer(Modifier.height(6.dp))
-                        AudioQualityBadge(song = song, maxBitRateSetting = state.settings.maxBitRateKbps)
+                        AudioQualityBadge(song = song, maxBitRateSetting = player.effectiveBitrateKbps())
                         Spacer(Modifier.height(10.dp))
                         SeekAndControls(
                             sliderVal = sliderVal,
