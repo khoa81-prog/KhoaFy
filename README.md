@@ -1,10 +1,7 @@
-# KhoaFy v1.8.4 (Playlist Duplicate Prevention + Strictly Source-Isolated Smart Radio for YTM / YouTube / HDD)
+# KhoaFy v1.8.5 (Remove Individual Songs & 1-Tap Deduplicate Inside Playlists)
 
-## Nâng cấp trong v1.8.4
-1. **Chống trùng bài khi thêm vào Playlist (`addSongToPlaylist`):**
-   - Kiểm tra danh sách hiện có theo cả ID và tên bài + nghệ sĩ; nếu đã có sẽ chặn không thêm trùng và hiện thông báo *"Bài hát đã có trong danh sách"*.
-2. **Tự động phát tiếp theo (20–25 bài) tách biệt tuyệt đối 3 nguồn nhạc (`MusicSource`: YouTube Music / YouTube / HDD):**
-   - **YouTube Music:** Khôi phục cơ chế gợi ý thông minh bản `v1.8.1` — chạm vào 1 bài YouTube Music tự tạo 20–25 bài tương tự **chỉ từ YouTube Music**.
-   - **YouTube:** Chạm vào 1 bài YouTube tự tạo 20–25 bài tương tự **chỉ từ YouTube**.
-   - **Ổ cứng HDD:** Áp dụng cơ chế tương tự **chỉ từ HDD** (ưu tiên cùng nghệ sĩ trên HDD, tiếp đến cùng thư mục chủ đề và thể loại/thập niên trên ổ cứng) — **tuyệt đối không trộn lẫn** nguồn nhạc.
-3. **Lọc sạch bài lạc nghệ sĩ trong `Thông tin Album` (`AlbumInfoSheet` & `getAlbumSongs`) và tối ưu tìm kiếm Thư viện chất lượng cao (HDD).**
+## Nâng cấp trong v1.8.5
+- **Xóa từng bài hát khỏi Playlist ngay trong màn hình Playlist (`removeSongFromPlaylist`):**
+  - Thêm biểu tượng **xóa (`⊖` màu đỏ nhạt)** ở góc phải mỗi bài hát khi mở Playlist — chạm 1 lần để gỡ bài đó ra khỏi danh sách và tự động đồng bộ lại với máy chủ.
+- **Nút dọn sạch toàn bộ bài trùng 1 chạm (`Dọn bài trùng`):**
+  - Khi Playlist có các bài bị trùng lặp từ trước, đầu danh sách sẽ tự hiện thanh **`Dọn bài trùng (X)`** — bấm 1 lần là tự động giữ lại bản đầu tiên và xóa sạch mọi bản trùng còn lại.

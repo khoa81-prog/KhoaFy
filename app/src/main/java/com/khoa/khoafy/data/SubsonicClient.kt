@@ -1524,6 +1524,36 @@ class SubsonicClient(val config: ServerConfig) {
         AddToPlaylistResult.ADDED
     }
 
+    suspend fun removeSongFromPlaylist(playlistId: String, songIndex: Int): Result<Unit> = runCatching {
+        getJsonMulti(
+            "updatePlaylist.view",
+            listOf("playlistId" to playlistId, "songIndexToRemove" to songIndex.toString())
+        )
+        Unit
+    }
+
+    suspend fun removeDuplicatesFromPlaylist(playlistId: String, currentSongs: List<Song>): Result<Int> = runCatching {
+        val seenIds = HashSet<String>()
+        val seenMeta = HashSet<String>()
+        val dupIndices = mutableListOf<Int>()
+        currentSongs.forEachIndexed { idx, s ->
+            val titleKey = stripHddPrefix(s.title).trim().lowercase()
+            val artistKey = s.artist.trim().lowercase()
+            val metaKey = if (titleKey.isNotBlank()) "$titleKey|||$artistKey" else ""
+            val isDup = !seenIds.add(s.id) || (metaKey.isNotBlank() && !seenMeta.add(metaKey))
+            if (isDup) {
+                dupIndices.add(idx)
+            }
+        }
+        if (dupIndices.isEmpty()) return@runCatching 0
+        val params = mutableListOf("playlistId" to playlistId)
+        dupIndices.forEach { idx ->
+            params.add("songIndexToRemove" to idx.toString())
+        }
+        getJsonMulti("updatePlaylist.view", params)
+        dupIndices.size
+    }
+
     suspend fun deletePlaylist(playlistId: String): Result<Unit> = runCatching {
         getJson("deletePlaylist.view", mapOf("id" to playlistId))
         Unit

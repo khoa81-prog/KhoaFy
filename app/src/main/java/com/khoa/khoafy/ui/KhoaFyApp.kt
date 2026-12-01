@@ -2749,7 +2749,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.8.4", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.8.5", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -3369,6 +3369,7 @@ private fun MainShell(
     var isRefreshing by remember { mutableStateOf(initialHomeCache == null) }
 
     var detailTitle by remember { mutableStateOf<String?>(null) }
+    var detailPlaylistId by remember { mutableStateOf<String?>(null) }
     var detailSubtitle by remember { mutableStateOf<String?>(null) }
     var detailCoverUrl by remember { mutableStateOf<String?>(null) }
     var detailIsArtist by remember { mutableStateOf(false) }
@@ -3648,7 +3649,8 @@ private fun MainShell(
                     contextMenuQueueIndex = null
                     showNowPlaying = false
                     scope.launch {
-                        detailTitle = activeContextSong.album.ifBlank { activeContextSong.title }
+                        detailPlaylistId = null
+                    detailTitle = activeContextSong.album.ifBlank { activeContextSong.title }
                         detailSubtitle = activeContextSong.artist.ifBlank { "Album" }
                         detailCoverUrl = client.getCoverArtUrl(activeContextSong.coverArtId, 400)
                         detailIsArtist = false
@@ -3669,7 +3671,8 @@ private fun MainShell(
                     contextMenuQueueIndex = null
                     showNowPlaying = false
                     scope.launch {
-                        detailTitle = artistName
+                        detailPlaylistId = null
+            detailTitle = artistName
                         detailSubtitle = str.artistLabel
                         detailCoverUrl = client.getCoverArtUrl(activeContextSong.coverArtId, 500)
                         detailIsArtist = true
@@ -3841,7 +3844,8 @@ private fun MainShell(
                 if (artistName.isNotBlank()) {
                     showNowPlaying = false
                     scope.launch {
-                        detailTitle = artistName
+                        detailPlaylistId = null
+            detailTitle = artistName
                         detailSubtitle = str.artistLabel
                         detailCoverUrl = client.getCoverArtUrl(s.coverArtId, 500)
                         detailIsArtist = true
@@ -3876,6 +3880,7 @@ private fun MainShell(
 
     val openPlaylist: (PlaylistItem) -> Unit = { pl ->
         scope.launch {
+            detailPlaylistId = pl.id
             detailTitle = pl.name
             detailSubtitle = "Playlist • ${str.songsCount(pl.songCount)}"
             detailCoverUrl = client.getCoverArtUrl(pl.coverArtId, 400)
@@ -3888,6 +3893,7 @@ private fun MainShell(
 
     val openAlbum: (AlbumItem) -> Unit = { al ->
         scope.launch {
+            detailPlaylistId = null
             detailTitle = al.name
             detailSubtitle = al.artist.ifBlank { "Album" }
             detailCoverUrl = client.getCoverArtUrl(al.coverArtId, 400)
@@ -3900,6 +3906,7 @@ private fun MainShell(
 
     val openArtist: (ArtistItem) -> Unit = { ar ->
         scope.launch {
+            detailPlaylistId = null
             detailTitle = ar.name
             detailSubtitle = str.artistLabel
             detailCoverUrl = client.getCoverArtUrl(ar.coverArtId, 500)
@@ -3922,7 +3929,8 @@ private fun MainShell(
         if (artistName.isNotBlank()) {
             showNowPlaying = false
             scope.launch {
-                detailTitle = artistName
+                detailPlaylistId = null
+            detailTitle = artistName
                 detailSubtitle = str.artistLabel
                 detailCoverUrl = client.getCoverArtUrl(s.coverArtId, 500)
                 detailIsArtist = true
@@ -3947,7 +3955,8 @@ private fun MainShell(
     val openDailyMix: (DailyMixItem) -> Unit = { mix ->
         if (mix.isArtistRadio && mix.artistName.isNotBlank()) {
             scope.launch {
-                detailTitle = mix.title
+                detailPlaylistId = null
+            detailTitle = mix.title
                 detailSubtitle = mix.subtitle
                 detailCoverUrl = client.getCoverArtUrl(mix.coverArtId, 500)
                 detailIsArtist = false
@@ -3981,6 +3990,7 @@ private fun MainShell(
                 isLoadingDetail = false
             }
         } else {
+            detailPlaylistId = null
             detailTitle = mix.title
             detailSubtitle = mix.subtitle
             detailCoverUrl = client.getCoverArtUrl(mix.coverArtId, 500)
@@ -3990,6 +4000,7 @@ private fun MainShell(
     }
 
     val openLikedSongs: () -> Unit = {
+        detailPlaylistId = null
         detailTitle = str.likedSongs
         detailSubtitle = str.songsCount(starredData.songs.size)
         detailCoverUrl = null
@@ -4062,9 +4073,60 @@ private fun MainShell(
                         isLoading = isLoadingDetail,
                         client = client,
                         currentSongId = playbackState.currentSong?.id,
-                        onBack = { detailTitle = null },
+                        onBack = { detailTitle = null; detailPlaylistId = null },
                         onPlaySong = { idx -> player.playQueue(client, detailSongs, idx) },
                         onPlayNext = handlePlayNext,
+                        duplicateCount = remember(detailPlaylistId, detailSongs) {
+                            if (detailPlaylistId == null) 0 else {
+                                val seenIds = HashSet<String>()
+                                val seenMeta = HashSet<String>()
+                                var dups = 0
+                                detailSongs.forEach { s ->
+                                    val tk = s.title.replace(Regex("^\\s*\\[HDD\\]\\s*", RegexOption.IGNORE_CASE), "").trim().lowercase()
+                                    val ak = s.artist.trim().lowercase()
+                                    val mk = if (tk.isNotBlank()) "$tk|||$ak" else ""
+                                    if (!seenIds.add(s.id) || (mk.isNotBlank() && !seenMeta.add(mk))) dups++
+                                }
+                                dups
+                            }
+                        },
+                        onRemoveSongAt = detailPlaylistId?.let { plId ->
+                            { idx ->
+                                scope.launch {
+                                    val res = client.removeSongFromPlaylist(plId, idx)
+                                    if (res.isSuccess) {
+                                        val refreshed = client.getPlaylistSongs(plId)
+                                        detailSongs = refreshed
+                                        detailSubtitle = "Playlist • ${str.songsCount(refreshed.size)}"
+                                        toastInfo = str.removedFromPlaylistMsg to true
+                                        toastSeq++
+                                        loadAllData()
+                                    } else {
+                                        toastInfo = "Lỗi xóa bài khỏi playlist" to false
+                                        toastSeq++
+                                    }
+                                }
+                            }
+                        },
+                        onRemoveDuplicates = detailPlaylistId?.let { plId ->
+                            {
+                                scope.launch {
+                                    val res = client.removeDuplicatesFromPlaylist(plId, detailSongs)
+                                    val removedCount = res.getOrDefault(0)
+                                    if (res.isSuccess && removedCount > 0) {
+                                        val refreshed = client.getPlaylistSongs(plId)
+                                        detailSongs = refreshed
+                                        detailSubtitle = "Playlist • ${str.songsCount(refreshed.size)}"
+                                        toastInfo = "${str.removedDuplicatesMsg} (-$removedCount)" to true
+                                        toastSeq++
+                                        loadAllData()
+                                    } else if (res.isFailure) {
+                                        toastInfo = "Lỗi dọn bài trùng" to false
+                                        toastSeq++
+                                    }
+                                }
+                            }
+                        },
                         onDownloadAll = {
                             if (detailSongs.isNotEmpty()) {
                                 toastInfo = "${str.downloadAllBtn} (${detailSongs.size})..." to true
@@ -7446,6 +7508,9 @@ private fun SongListDetailScreen(
     onBack: () -> Unit,
     onPlaySong: (Int) -> Unit,
     onPlayNext: (Song) -> Unit,
+    duplicateCount: Int = 0,
+    onRemoveSongAt: ((Int) -> Unit)? = null,
+    onRemoveDuplicates: (() -> Unit)? = null,
     onDownloadAll: (() -> Unit)? = null
 ) {
     val str = LocalStrings.current
@@ -7820,6 +7885,42 @@ private fun SongListDetailScreen(
                         }
                     }
                 }
+                if (onRemoveDuplicates != null && duplicateCount > 0 && !isLoading) {
+                    item(key = "pl_dedup_banner") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF3A2424))
+                                .border(1.dp, Color(0xFFFF8A80).copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                .clickable { onRemoveDuplicates() }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Rounded.AutoFixHigh,
+                                contentDescription = null,
+                                tint = Color(0xFFFF8A80),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                "${str.removeDuplicatesBtn} ($duplicateCount)",
+                                color = Color(0xFFFFCDD2),
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                Icons.Rounded.DeleteSweep,
+                                contentDescription = null,
+                                tint = Color(0xFFFF8A80),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
                 itemsIndexed(songs) { idx, song ->
                     Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                         SongRowItem(
@@ -7827,7 +7928,10 @@ private fun SongListDetailScreen(
                             coverUrl = client.getCoverArtUrl(song.coverArtId, 200),
                             isPlayingThis = song.id == currentSongId,
                             onClick = { onPlaySong(idx) },
-                            onPlayNext = { onPlayNext(song) }
+                            onPlayNext = { onPlayNext(song) },
+                            onRemoveFromPlaylist = if (onRemoveSongAt != null) {
+                                { onRemoveSongAt(idx) }
+                            } else null
                         )
                     }
                 }
@@ -7842,7 +7946,8 @@ private fun SongRowItem(
     coverUrl: String?,
     isPlayingThis: Boolean,
     onClick: () -> Unit,
-    onPlayNext: (() -> Unit)? = null
+    onPlayNext: (() -> Unit)? = null,
+    onRemoveFromPlaylist: (() -> Unit)? = null
 ) {
     val glassMode = isLiquidGlass
     val onLongPress = LocalOnSongLongPress.current
@@ -7940,6 +8045,16 @@ private fun SongRowItem(
                     PlayNextQueueIcon,
                     contentDescription = "Phát tiếp theo",
                     tint = SpotifyTextSecondary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+        if (onRemoveFromPlaylist != null) {
+            IconButton(onClick = onRemoveFromPlaylist, modifier = Modifier.size(34.dp)) {
+                Icon(
+                    Icons.Rounded.RemoveCircleOutline,
+                    contentDescription = "Xóa khỏi playlist",
+                    tint = Color(0xFFFF8A80),
                     modifier = Modifier.size(20.dp)
                 )
             }
