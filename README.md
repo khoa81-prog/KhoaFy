@@ -1,7 +1,7 @@
-# KhoaFy v1.8.5 (Remove Individual Songs & 1-Tap Deduplicate Inside Playlists)
+# KhoaFy v1.8.6 (YTM-Style Long-Press "Remove from Playlist" + Cleaner Playlist Rows + HDD Delete Confirmation)
 
-## Nâng cấp trong v1.8.5
-- **Xóa từng bài hát khỏi Playlist ngay trong màn hình Playlist (`removeSongFromPlaylist`):**
-  - Thêm biểu tượng **xóa (`⊖` màu đỏ nhạt)** ở góc phải mỗi bài hát khi mở Playlist — chạm 1 lần để gỡ bài đó ra khỏi danh sách và tự động đồng bộ lại với máy chủ.
-- **Nút dọn sạch toàn bộ bài trùng 1 chạm (`Dọn bài trùng`):**
-  - Khi Playlist có các bài bị trùng lặp từ trước, đầu danh sách sẽ tự hiện thanh **`Dọn bài trùng (X)`** — bấm 1 lần là tự động giữ lại bản đầu tiên và xóa sạch mọi bản trùng còn lại.
+## Nâng cấp trong v1.8.6
+- **Gỡ nút xóa đỏ (`⊖`) trên từng dòng bài hát trong Playlist:** Danh sách Playlist gọn gàng lại như cũ, loại bỏ hoàn toàn nguy cơ chạm nhầm khi cuộn hoặc bấm *Phát tiếp theo*.
+- **Đưa mục `Xóa khỏi danh sách phát` vào bảng menu nhấn giữ (`SongContextSheet`) chuẩn YouTube Music:** Nhấn giữ bất kỳ bài nào trong Playlist sẽ hiện thêm mục **Xóa khỏi danh sách phát** ngay bên dưới *Lưu vào thư viện*.
+- **Xác nhận an toàn khi xóa vĩnh viễn trên HDD:** Mục **Xóa vĩnh viễn khỏi ổ cứng HDD** (dành cho admin) luôn bật hộp thoại hỏi lại kèm tên bài hát và đường dẫn tệp trước khi xóa thật.
+- Giữ nguyên thanh **Dọn bài trùng** 1 chạm (chỉ hiện khi playlist có bài trùng).

@@ -2749,7 +2749,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.8.5", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.8.6", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -3352,6 +3352,7 @@ private fun MainShell(
     var songForPlaylistDialog by remember { mutableStateOf<Song?>(null) }
     var contextMenuSong by remember { mutableStateOf<Song?>(null) }
     var contextMenuQueueIndex by remember { mutableStateOf<Int?>(null) }
+    var contextMenuPlaylistIndex by remember { mutableStateOf<Int?>(null) }
     var pendingDeleteHddSong by remember { mutableStateOf<Song?>(null) }
     var isDeletingHddSong by remember { mutableStateOf(false) }
 
@@ -3601,6 +3602,8 @@ private fun MainShell(
     val activeContextSong = contextMenuSong
     if (activeContextSong != null) {
         val activeQueueIdx = contextMenuQueueIndex
+        val activePlaylistIdx = contextMenuPlaylistIndex
+        val activePlaylistId = detailPlaylistId
         SongContextSheet(
             song = activeContextSong,
             client = client,
@@ -3656,7 +3659,7 @@ private fun MainShell(
                         detailIsArtist = false
                         isLoadingDetail = true
                         detailSongs = if (activeContextSong.albumId.isNotBlank()) {
-                            client.getAlbumSongs(activeContextSong.albumId)
+                            client.getAlbumSongs(activeContextSong.albumId, expectedArtist = activeContextSong.artist, expectedAlbumName = activeContextSong.album)
                         } else {
                             client.searchOnline(activeContextSong.album, songCount = 20)
                         }
@@ -3693,10 +3696,32 @@ private fun MainShell(
                     }
                 }
             } else null,
+            onRemoveFromPlaylist = if (activePlaylistId != null && activePlaylistIdx != null) {
+                {
+                    contextMenuSong = null
+                    contextMenuQueueIndex = null
+                    contextMenuPlaylistIndex = null
+                    scope.launch {
+                        val res = client.removeSongFromPlaylist(activePlaylistId, activePlaylistIdx)
+                        if (res.isSuccess) {
+                            val refreshed = client.getPlaylistSongs(activePlaylistId)
+                            detailSongs = refreshed
+                            detailSubtitle = "Playlist • ${str.songsCount(refreshed.size)}"
+                            toastInfo = str.removedFromPlaylistMsg to true
+                            toastSeq++
+                            loadAllData()
+                        } else {
+                            toastInfo = "Lỗi xóa bài khỏi playlist" to false
+                            toastSeq++
+                        }
+                    }
+                }
+            } else null,
             onRemoveFromQueue = if (activeQueueIdx != null) {
                 {
                     contextMenuSong = null
                     contextMenuQueueIndex = null
+                    contextMenuPlaylistIndex = null
                     player.removeQueueAtAndRefill(activeQueueIdx)
                 }
             } else null,
@@ -3704,12 +3729,14 @@ private fun MainShell(
                 {
                     contextMenuSong = null
                     contextMenuQueueIndex = null
+                    contextMenuPlaylistIndex = null
                     pendingDeleteHddSong = activeContextSong
                 }
             } else null,
             onDismiss = {
                 contextMenuSong = null
                 contextMenuQueueIndex = null
+                contextMenuPlaylistIndex = null
             }
         )
     }
@@ -4009,7 +4036,7 @@ private fun MainShell(
     }
 
     val contentBlock: @Composable (Modifier) -> Unit = { mod ->
-        CompositionLocalProvider(LocalOnSongLongPress provides { s -> contextMenuQueueIndex = null; contextMenuSong = s }) {
+        CompositionLocalProvider(LocalOnSongLongPress provides { s -> contextMenuQueueIndex = null; contextMenuPlaylistIndex = null; contextMenuSong = s }) {
         Column(
             modifier = mod
                 .fillMaxSize()
@@ -4090,22 +4117,11 @@ private fun MainShell(
                                 dups
                             }
                         },
-                        onRemoveSongAt = detailPlaylistId?.let { plId ->
-                            { idx ->
-                                scope.launch {
-                                    val res = client.removeSongFromPlaylist(plId, idx)
-                                    if (res.isSuccess) {
-                                        val refreshed = client.getPlaylistSongs(plId)
-                                        detailSongs = refreshed
-                                        detailSubtitle = "Playlist • ${str.songsCount(refreshed.size)}"
-                                        toastInfo = str.removedFromPlaylistMsg to true
-                                        toastSeq++
-                                        loadAllData()
-                                    } else {
-                                        toastInfo = "Lỗi xóa bài khỏi playlist" to false
-                                        toastSeq++
-                                    }
-                                }
+                        onLongPressSongAt = detailPlaylistId?.let {
+                            { idx, s ->
+                                contextMenuQueueIndex = null
+                                contextMenuPlaylistIndex = idx
+                                contextMenuSong = s
                             }
                         },
                         onRemoveDuplicates = detailPlaylistId?.let { plId ->
@@ -7509,7 +7525,7 @@ private fun SongListDetailScreen(
     onPlaySong: (Int) -> Unit,
     onPlayNext: (Song) -> Unit,
     duplicateCount: Int = 0,
-    onRemoveSongAt: ((Int) -> Unit)? = null,
+    onLongPressSongAt: ((Int, Song) -> Unit)? = null,
     onRemoveDuplicates: (() -> Unit)? = null,
     onDownloadAll: (() -> Unit)? = null
 ) {
@@ -7929,8 +7945,8 @@ private fun SongListDetailScreen(
                             isPlayingThis = song.id == currentSongId,
                             onClick = { onPlaySong(idx) },
                             onPlayNext = { onPlayNext(song) },
-                            onRemoveFromPlaylist = if (onRemoveSongAt != null) {
-                                { onRemoveSongAt(idx) }
+                            onLongPressOverride = if (onLongPressSongAt != null) {
+                                { onLongPressSongAt(idx, song) }
                             } else null
                         )
                     }
@@ -7947,10 +7963,15 @@ private fun SongRowItem(
     isPlayingThis: Boolean,
     onClick: () -> Unit,
     onPlayNext: (() -> Unit)? = null,
-    onRemoveFromPlaylist: (() -> Unit)? = null
+    onLongPressOverride: (() -> Unit)? = null
 ) {
     val glassMode = isLiquidGlass
-    val onLongPress = LocalOnSongLongPress.current
+    val defaultLongPress = LocalOnSongLongPress.current
+    val onLongPress: ((Song) -> Unit)? = if (onLongPressOverride != null) {
+        { onLongPressOverride() }
+    } else {
+        defaultLongPress
+    }
     val haptic = LocalHapticFeedback.current
     val rowMod = if (glassMode) {
         Modifier
@@ -8045,16 +8066,6 @@ private fun SongRowItem(
                     PlayNextQueueIcon,
                     contentDescription = "Phát tiếp theo",
                     tint = SpotifyTextSecondary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
-        if (onRemoveFromPlaylist != null) {
-            IconButton(onClick = onRemoveFromPlaylist, modifier = Modifier.size(34.dp)) {
-                Icon(
-                    Icons.Rounded.RemoveCircleOutline,
-                    contentDescription = "Xóa khỏi playlist",
-                    tint = Color(0xFFFF8A80),
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -8331,6 +8342,7 @@ private fun SongContextSheet(
     onToggleFavorite: () -> Unit,
     onGoToAlbum: (() -> Unit)?,
     onGoToArtist: (() -> Unit)?,
+    onRemoveFromPlaylist: (() -> Unit)? = null,
     onRemoveFromQueue: (() -> Unit)? = null,
     onDeleteFromHdd: (() -> Unit)? = null,
     onDismiss: () -> Unit
@@ -8522,6 +8534,9 @@ private fun SongContextSheet(
                         onToggleFavorite
                     )
                 )
+                if (onRemoveFromPlaylist != null) {
+                    add(Triple(Icons.Rounded.DeleteOutline, str.menuRemoveFromPlaylist, onRemoveFromPlaylist))
+                }
                 if (onGoToAlbum != null) {
                     add(Triple(Icons.Rounded.Album, str.menuGoToAlbum, onGoToAlbum))
                 }

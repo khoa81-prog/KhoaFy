@@ -220,7 +220,8 @@ data class AppStrings(
     val alreadyInPlaylistMsg: String,
     val removedFromPlaylistMsg: String,
     val removeDuplicatesBtn: String,
-    val removedDuplicatesMsg: String
+    val removedDuplicatesMsg: String,
+    val menuRemoveFromPlaylist: String
 )
 
 val VietnameseStrings = AppStrings(
@@ -441,7 +442,8 @@ val VietnameseStrings = AppStrings(
     alreadyInPlaylistMsg = "Bài hát đã có trong danh sách",
     removedFromPlaylistMsg = "Đã xóa bài hát khỏi playlist",
     removeDuplicatesBtn = "Dọn bài trùng",
-    removedDuplicatesMsg = "Đã dọn sạch bài trùng khỏi playlist"
+    removedDuplicatesMsg = "Đã dọn sạch bài trùng khỏi playlist",
+    menuRemoveFromPlaylist = "Xóa khỏi danh sách phát"
 )
 
 val EnglishStrings = AppStrings(
@@ -662,7 +664,8 @@ val EnglishStrings = AppStrings(
     alreadyInPlaylistMsg = "Song is already in this playlist",
     removedFromPlaylistMsg = "Removed from playlist",
     removeDuplicatesBtn = "Remove duplicates",
-    removedDuplicatesMsg = "Removed duplicate tracks from playlist"
+    removedDuplicatesMsg = "Removed duplicate tracks from playlist",
+    menuRemoveFromPlaylist = "Remove from playlist"
 )
 
 val LocalStrings = staticCompositionLocalOf { VietnameseStrings }
