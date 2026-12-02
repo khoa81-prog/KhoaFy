@@ -153,6 +153,9 @@ data class Song(
             }
             val lowGenre = genre.trim().lowercase()
             val lowPath = path.trim().lowercase()
+            if (lowGenre.contains("youtube music") || lowPath.contains("youtube music") || lowId.startsWith("ytm_")) {
+                return MusicSource.YOUTUBE_MUSIC
+            }
             val isYt = lowGenre == "youtube" ||
                 lowId.startsWith("yt_") ||
                 (lowPath.contains("youtube/") && !lowPath.contains("youtube music"))

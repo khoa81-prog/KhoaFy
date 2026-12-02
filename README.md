@@ -1,7 +1,8 @@
-# KhoaFy v1.8.6 (YTM-Style Long-Press "Remove from Playlist" + Cleaner Playlist Rows + HDD Delete Confirmation)
+# KhoaFy v1.8.7 (Fix Smart Auto-Radio Queue Filling on Home, Single-Track Albums & Cast/DLNA)
 
-## Nâng cấp trong v1.8.6
-- **Gỡ nút xóa đỏ (`⊖`) trên từng dòng bài hát trong Playlist:** Danh sách Playlist gọn gàng lại như cũ, loại bỏ hoàn toàn nguy cơ chạm nhầm khi cuộn hoặc bấm *Phát tiếp theo*.
-- **Đưa mục `Xóa khỏi danh sách phát` vào bảng menu nhấn giữ (`SongContextSheet`) chuẩn YouTube Music:** Nhấn giữ bất kỳ bài nào trong Playlist sẽ hiện thêm mục **Xóa khỏi danh sách phát** ngay bên dưới *Lưu vào thư viện*.
-- **Xác nhận an toàn khi xóa vĩnh viễn trên HDD:** Mục **Xóa vĩnh viễn khỏi ổ cứng HDD** (dành cho admin) luôn bật hộp thoại hỏi lại kèm tên bài hát và đường dẫn tệp trước khi xóa thật.
-- Giữ nguyên thanh **Dọn bài trùng** 1 chạm (chỉ hiện khi playlist có bài trùng).
+## Sửa lỗi trong v1.8.7
+1. **Khôi phục đầy đủ 20–25 bài gợi ý thông minh (Smart Radio) khi bấm bài từ Trang chủ & Tìm kiếm:**
+   - Sửa lỗi phân loại `musicSource` quá cứng ở bản `1.8.4–1.8.6` khiến các bài YouTube Music / YouTube có tiền tố ID hoặc thẻ `genre` khác nhau bị lọc sạch (làm hàng chờ chỉ còn 5–6 bài của đúng 1 kênh như *Nhạc Không Lời Hải Ngoại*).
+   - Giữ ranh giới tách biệt tuyệt đối **HDD ↔ Online** (không bao giờ trộn HDD với YouTube/YTM), đồng thời ưu tiên đúng nguồn phụ (YTM / YouTube) và tự bổ sung đủ 20–25 bài từ bộ máy Radio nếu máy chủ không gắn thẻ phụ.
+2. **Tự động nối bài thông minh cho cả Album 1 bài trên Trang chủ & khi phát qua Loa DLNA / Cast:**
+   - Khi mở các album đơn 1 bài trên Trang chủ (như *Beautiful In White* hay *Greatest Hits*) rồi bấm Phát, hoặc khi phát 1 bài đơn lẻ lên loa DLNA / Google Cast, ứng dụng tự động gọi Smart Radio nối tiếp 20–25 bài cùng gu (đúng nguồn HDD hoặc Online).

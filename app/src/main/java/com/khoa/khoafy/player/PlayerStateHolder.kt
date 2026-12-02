@@ -1205,6 +1205,9 @@ class PlayerStateHolder(
                     durationMs = targetSong.durationSec * 1000L
                 )
                 loadSongOnDlna(dlnaDev, client, targetSong)
+                if (songs.size == 1) {
+                    ensureAutoPlayQueue(startIndex)
+                }
             }
             return
         }
@@ -1226,6 +1229,9 @@ class PlayerStateHolder(
                     durationMs = targetSong.durationSec * 1000L
                 )
                 loadSongOnCast(client, targetSong, startPosMs)
+                if (songs.size == 1) {
+                    ensureAutoPlayQueue(startIndex)
+                }
             }
             return
         }
@@ -1277,7 +1283,7 @@ class PlayerStateHolder(
 
             // Pre-cache the next track's audio to disk while this track plays (Tempus-style)
             scheduleNextTrackAudioPreload(startIndex)
-            if (songs.size == 1 && radioJob?.isActive != true) {
+            if (songs.size == 1) {
                 ensureAutoPlayQueue(startIndex)
             }
         }

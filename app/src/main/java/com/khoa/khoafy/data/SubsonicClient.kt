@@ -1195,49 +1195,59 @@ class SubsonicClient(val config: ServerConfig) {
         }
 
         // =========================================================================
-        // BRANCH 2: STRICTLY YOUTUBE MUSIC or YOUTUBE SMART RADIO (v1.8.1 mechanism, ZERO cross-source mixing!)
+        // BRANCH 2: ONLINE SMART RADIO (YouTube Music / YouTube) — NEVER mixes HDD, prefers exact sub-source,
+        //           falls back to other online radio tracks if Mirasonic omits sub-source tags so queue ALWAYS hits 20-25 tracks!
         // =========================================================================
+        fun prioritizeOnlineSubSource(list: List<Song>): List<Song> {
+            val onlineOnly = list.filter { it.musicSource != MusicSource.HDD }
+            val exact = onlineOnly.filter { it.musicSource == targetSource }
+            val otherOnline = onlineOnly.filter { it.musicSource != targetSource }
+            return if (exact.size >= 12) exact else exact + otherOnline
+        }
+
         val dArtistTop = async {
             if (!hasValidArtist) return@async emptyList<Song>()
-            withTimeoutOrNull(5500L) {
+            val fetched = withTimeoutOrNull(5500L) {
                 runCatching {
                     val topSub = getJson("getTopSongs.view", mapOf("artist" to seedArtistClean, "count" to "30"))
                     parseSongs(topSub.optJSONObject("topSongs")?.optJSONArray("song"))
                 }.getOrDefault(emptyList())
             }.orEmpty().filter { s ->
-                s.musicSource == targetSource &&
+                s.musicSource != MusicSource.HDD &&
                     s.id != seed.id &&
                     normTitle(s.title) != seedTitleNorm &&
                     songMatchesArtist(s, seedArtistClean) &&
                     !isNonMusicSpam(s)
             }
+            prioritizeOnlineSubSource(fetched)
         }
 
         val dRawSimilar = async {
             val fetchCount = (count * 2).coerceIn(35, 55)
-            val primary = withTimeoutOrNull(6500L) {
+            val primaryRaw = withTimeoutOrNull(6500L) {
                 runCatching {
                     val sub = getJson("getSimilarSongs2.view", mapOf("id" to seed.id, "count" to fetchCount.toString()))
                     parseSongs(sub.optJSONObject("similarSongs2")?.optJSONArray("song"))
                 }.getOrDefault(emptyList())
-            }.orEmpty().filter { it.musicSource == targetSource }
+            }.orEmpty().filter { it.musicSource != MusicSource.HDD }
 
-            if (primary.size >= 8) {
-                primary
+            val combined = if (primaryRaw.size >= 10) {
+                primaryRaw
             } else {
-                val fallback = withTimeoutOrNull(5500L) {
+                val fallbackRaw = withTimeoutOrNull(5500L) {
                     runCatching {
                         val sub = getJson("getSimilarSongs.view", mapOf("id" to seed.id, "count" to fetchCount.toString()))
                         parseSongs(sub.optJSONObject("similarSongs")?.optJSONArray("song"))
                     }.getOrDefault(emptyList())
-                }.orEmpty().filter { it.musicSource == targetSource }
-                (primary + fallback).distinctBy { it.id }
+                }.orEmpty().filter { it.musicSource != MusicSource.HDD }
+                (primaryRaw + fallbackRaw).distinctBy { it.id }
             }
+            prioritizeOnlineSubSource(combined)
         }
 
         val artistPool = dArtistTop.await().distinctBy { normTitle(it.title) }.toMutableList()
         val rawSimilar = dRawSimilar.await().filter { s ->
-            s.musicSource == targetSource && s.id != seed.id && normTitle(s.title) != seedTitleNorm
+            s.musicSource != MusicSource.HDD && s.id != seed.id && normTitle(s.title) != seedTitleNorm
         }
 
         // Anti-Hijack Spam Filter (v1.8.1)
@@ -1278,11 +1288,13 @@ class SubsonicClient(val config: ServerConfig) {
             cleanSimilarPool.add(s)
         }
 
-        // Supplement strictly from the SAME source if pool is below target count (20-25)
+        // Supplement strictly from Online (never HDD) if pool is below target count (20-25)
         if (artistPool.size + cleanSimilarPool.size < count && hasValidArtist) {
-            val extra = withTimeoutOrNull(5500L) {
-                searchOnline(seedArtistClean, songCount = 35)
-            }.orEmpty().filter { it.musicSource == targetSource }
+            val extra = prioritizeOnlineSubSource(
+                withTimeoutOrNull(5500L) {
+                    searchOnline(seedArtistClean, songCount = 35)
+                }.orEmpty()
+            )
             extra.forEach { s ->
                 val tNorm = normTitle(s.title)
                 if (s.id != seed.id && tNorm !in seenTitles && !isNonMusicSpam(s)) {

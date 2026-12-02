@@ -2749,7 +2749,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("KhoaFy v1.8.6", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("KhoaFy v1.8.7", color = SpotifyTextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text(str.aboutSubtitle, color = SpotifyTextSecondary.copy(alpha = 0.7f), fontSize = 11.sp)
                 }
             }
@@ -4101,7 +4101,13 @@ private fun MainShell(
                         client = client,
                         currentSongId = playbackState.currentSong?.id,
                         onBack = { detailTitle = null; detailPlaylistId = null },
-                        onPlaySong = { idx -> player.playQueue(client, detailSongs, idx) },
+                        onPlaySong = { idx ->
+                            if (detailSongs.size == 1 && detailPlaylistId == null) {
+                                player.playSingleWithRadio(client, detailSongs.first())
+                            } else {
+                                player.playQueue(client, detailSongs, idx)
+                            }
+                        },
                         onPlayNext = handlePlayNext,
                         duplicateCount = remember(detailPlaylistId, detailSongs) {
                             if (detailPlaylistId == null) 0 else {
